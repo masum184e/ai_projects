@@ -4,13 +4,19 @@ import argparse
 from pathlib import Path
 from pypdf import PdfReader
 from collections import defaultdict
+from dataclasses import dataclass, field
 
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from vectors.faiss.store import FAISSVectorStore
-from vectors.chroma.store import ChromaVectorStore
-from common import Config, SentenceTransformerEmbeddings
+from common import Config, SentenceTransformerEmbeddings, create_vector_store
+
+
+def _heading_to_sentence(match: re.Match) -> str:
+    """Turn '## Title' into 'Title.' without doubling an existing period."""
+    title = match.group(1).strip()
+    return title if title.endswith((".", "!", "?")) else f"{title}."
+
 
 class DocumentLoader:
     """Reusable document loader for RAG applications."""
@@ -44,14 +50,13 @@ class DocumentLoader:
                 )
 
             return documents
-
         # Load TXT and Markdown files
         text = path.read_text(encoding="utf-8-sig")
 
         if extension == ".md":
             text = re.sub(
                 r"^#{1,6}\s*(.+)$",
-                r"\1.",
+                _heading_to_sentence,
                 text,
                 flags=re.MULTILINE,
             )
@@ -67,12 +72,7 @@ class DocumentLoader:
         self,
         data_dir: str | Path,
     ) -> list[Document]:
-        """
-        Recursively load documents from a directory.
-
-        Returns:
-            List of LangChain Document objects.
-        """
+        """Recursively load documents from a directory."""
 
         root = Path(data_dir)
 
@@ -103,6 +103,7 @@ class DocumentLoader:
 
             try:
                 loaded_docs = self._load_file(path)
+                has_content = False
 
                 for doc in loaded_docs:
 
@@ -116,27 +117,24 @@ class DocumentLoader:
                     })
 
                     documents.append(doc)
+                    has_content = True
 
-                if not loaded_docs or not any(
-                    doc.page_content.strip()
-                    for doc in loaded_docs
-                ):
+                if not has_content:
                     self.skipped.append(relative_path)
 
             except Exception as exc:
 
-                print(
-                    f"  ! Could not read {relative_path}: {exc}"
-                )
+                print(f"!Could not read {relative_path}: {exc}")
 
                 self.skipped.append(relative_path)
 
         return documents
 
-class Chunker:
-    """Sentence-aware sliding-window chunker with character overlap."""
 
-    def __init__(self, chunk_size: int = 600, chunk_overlap: int = 100):
+class Chunker:
+    """Recursive character splitter (paragraph > line > sentence > word) with overlap."""
+
+    def __init__(self, chunk_size: int = 800, chunk_overlap: int = 100):
         if chunk_overlap >= chunk_size:
             raise ValueError("chunk_overlap must be smaller than chunk_size")
         self.chunk_size = chunk_size
@@ -162,6 +160,17 @@ class Chunker:
 
         return self.splitter.split_documents(documents)
 
+
+@dataclass
+class IngestionReport:
+    documents_loaded: int = 0
+    chunks_created: int = 0
+    total_vectors: int = 0
+    sources: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+    elapsed_seconds: float = 0.0
+
+
 class IngestionPipeline:
     def __init__(self, config: Config | None = None):
         self.cfg = config or Config()
@@ -176,48 +185,23 @@ class IngestionPipeline:
             self.cfg.embedding_model_name
         )
 
-        self.vector_store = self._initialize_vector_store()
+        self.vector_store = create_vector_store(self.cfg, self.embedding_model)
 
-    def _initialize_vector_store(self):
 
-        if self.cfg.store_type == "chroma":
-
-            return ChromaVectorStore(
-                persist_directory=(
-                    f"{self.cfg.index_dir}/chroma"
-                ),
-                embedding_model=self.embedding_model,
-                collection_name=self.cfg.collection_name,
-            )
-
-        elif self.cfg.store_type == "faiss":
-
-            return FAISSVectorStore(
-                persist_directory=(
-                    f"{self.cfg.index_dir}/faiss"
-                ),
-                embedding_model=self.embedding_model,
-                index_name=self.cfg.collection_name
-            )
-
-        raise ValueError(
-            "store_type must be either 'chroma' or 'faiss'"
-        )
-        
-    # def run(self) -> IngestionReport:
-    def run(self):
+    def run(self, rebuild: bool = False) -> IngestionReport:
         start = time.time()
+
         docs = self.loader.load_dir(self.cfg.data_dir)
         if not docs:
-            raise RuntimeError(f"No supported documents found in '{self.cfg.data_dir}'.")
+            raise RuntimeError(
+                f"No supported documents found in '{self.cfg.data_dir}'."
+            )
 
-        elapsed = time.time() - start
-        
         print("\n" + "=" * 50)
-        print(" INGESTION STARTED SUCCESSFULLY")
+        print(" DOCUMENT LOADING COMPLETED")
         print("=" * 50)
         print(f" Documents loaded : {len(docs)}")
-        print(f" Execution time   : {elapsed:.2f} seconds")
+        print(f" Execution time   : {time.time() - start:.2f} seconds")
 
         source_summary = defaultdict(lambda: {"count": 0, "is_pdf": False})
 
@@ -225,19 +209,23 @@ class IngestionPipeline:
             source = doc.metadata["source"]
 
             source_summary[source]["count"] += 1
-            source_summary[source]["is_pdf"] = (
-                doc.metadata.get("page") is not None
-            )
+            source_summary[source]["is_pdf"] = doc.metadata.get("file_type") == ".pdf"
 
         print("\nLoaded document sources:")
         print("-" * 60)
 
         for index, (source, info) in enumerate(source_summary.items(), start=1):
-        
+
             if info["is_pdf"]:
                 print(f"{index:02d}. {source} (Total Pages: {info['count']})")
             else:
                 print(f"{index:02d}. {source}")
+
+        if self.loader.skipped:
+            print("\nSkipped files (unsupported or empty):")
+            print("-" * 60)
+            for name in self.loader.skipped:
+                print(f"  - {name}")
 
         print("=" * 60)
 
@@ -264,71 +252,65 @@ class IngestionPipeline:
             chunks.append(chunk)
             source_indices[source] = index + 1
 
-
-        # Print chunk details
         print("\n" + "=" * 60)
         print(" CHUNKING COMPLETED SUCCESSFULLY")
         print("=" * 60)
-
         print(f" Total chunks generated : {len(chunks)}")
 
-        # print("\nChunk Details:")
-        # print("-" * 60)
+        self.vector_store.add_documents(documents=chunks)
 
-        # for chunk in chunks:
-        #     print(f"\nChunk ID: {chunk.id}")
-        #     print(f"Source: {chunk.metadata['source']}")
-        #     print(f"Chunk Index: {chunk.metadata['chunk_index']}")
-        #     print(f"Text Length: {len(chunk.page_content)}")
-        #     print(chunk.page_content)
-        #     print("-" * 60)
-
-        # print("=" * 60)
-
-        # texts = [chunk.page_content for chunk in chunks]
-
-        # vectors = self.embedding_model.embed_documents(texts)
-
-        # print("\n" + "=" * 60)
-        # print(" CHUNKING COMPLETED SUCCESSFULLY")
-        # print("=" * 60)
-        # print(f" Total embeddings generated : {len(vectors)}")
-        # print(f" Embedding shape            : {vectors.shape}")
-        # print(f" Embedding dimensions       : {vectors.shape[1]}")
-
-        # print("=" * 60)
-
-        self.vector_store.add_documents(
-            documents=chunks,
-        )
-
+        total_vectors = self.vector_store.count()
         print("\n" + "=" * 60)
         print(" VECTOR STORAGE COMPLETED")
         print("=" * 60)
+        print(f" Total vectors in database: {total_vectors}")
 
-        print(
-            f" Total vectors in database: {self.vector_store.count()}"
-        )
         print("\n" + "=" * 50)
         print(" INGESTION COMPLETED SUCCESSFULLY")
         print("=" * 50)
 
+        return IngestionReport(
+            documents_loaded=len(docs),
+            chunks_created=len(chunks),
+            total_vectors=total_vectors,
+            sources=list(source_summary.keys()),
+            skipped=list(self.loader.skipped),
+            elapsed_seconds=time.time() - start,
+        )
+
+
 def main() -> None:
+    defaults = Config()
+
     p = argparse.ArgumentParser(description="Build the RAG vector index.")
-    p.add_argument("--data-dir", default=Config.data_dir)
-    p.add_argument("--index-dir", default=Config.index_dir)
-    p.add_argument("--chunk-size", type=int, default=Config.chunk_size)
-    p.add_argument("--chunk-overlap", type=int, default=Config.chunk_overlap)
+    p.add_argument("--data-dir", default=defaults.data_dir)
+    p.add_argument("--index-dir", default=defaults.index_dir)
+    p.add_argument(
+        "--store-type",
+        choices=["faiss", "chroma"],
+        default=defaults.store_type,
+    )
+    p.add_argument("--collection-name", default=defaults.collection_name)
+    p.add_argument("--chunk-size", type=int, default=defaults.chunk_size)
+    p.add_argument("--chunk-overlap", type=int, default=defaults.chunk_overlap)
+    p.add_argument(
+        "--rebuild",
+        action="store_true",
+        help="Wipe the existing index before ingesting",
+    )
     args = p.parse_args()
 
     cfg = Config(
         data_dir=args.data_dir,
         index_dir=args.index_dir,
+        store_type=args.store_type,
+        collection_name=args.collection_name,
         chunk_size=args.chunk_size,
         chunk_overlap=args.chunk_overlap,
     )
 
-    report = IngestionPipeline(cfg).run()
+    IngestionPipeline(cfg).run(rebuild=args.rebuild)
+
 
 if __name__ == "__main__":
     main()

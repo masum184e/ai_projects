@@ -1,7 +1,8 @@
+import re
 import numpy as np
 from decouple import config
 from langchain_groq import ChatGroq
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from sentence_transformers import CrossEncoder
 from sentence_transformers import SentenceTransformer
@@ -11,7 +12,16 @@ from langchain_core.embeddings import Embeddings
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 
+from vectors.faiss.store import FAISSVectorStore
+from vectors.chroma.store import ChromaVectorStore
+
 from tracing import traceable, embed_inputs, embed_outputs, drop_self, docs_to_trace
+
+THINK_RE = re.compile(r"<think>.*?</think>\s*", flags=re.DOTALL)
+
+def strip_think(text: str) -> str:
+    """Remove <think>...</think> blocks some reasoning models leave in content."""
+    return THINK_RE.sub("", text).strip()
 
 class SentenceTransformerEmbeddings(Embeddings):
 
@@ -20,7 +30,7 @@ class SentenceTransformerEmbeddings(Embeddings):
 
     @traceable(
         run_type="embedding", name="embed_documents",
-        process_inputs=embed_inputs, 
+        process_inputs=embed_inputs,
         process_outputs=embed_outputs
     )
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
@@ -36,7 +46,7 @@ class SentenceTransformerEmbeddings(Embeddings):
 
     @traceable(
         run_type="embedding", name="embed_query",
-        process_inputs=embed_inputs, 
+        process_inputs=embed_inputs,
         process_outputs=embed_outputs
     )
     def embed_query(self, text: str) -> list[float]:
@@ -49,14 +59,16 @@ class SentenceTransformerEmbeddings(Embeddings):
         return vector.astype(np.float32).tolist()
 
     def get_model(self):
-        return self.model    
+        return self.model
+
 
 @dataclass
 class Config:
     data_dir: str = "docs"
 
-    chunk_size: int = 1200
-    chunk_overlap: int = 120
+    # all-MiniLM-L6-v2 truncates at 256 tokens (~1000 chars), so stay below that.
+    chunk_size: int = 800
+    chunk_overlap: int = 100
 
     embedding_model_name: str = "all-MiniLM-L6-v2"
 
@@ -68,6 +80,46 @@ class Config:
     top_k: int = 2
     reranker_model_name: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
+    # Drop chunks whose rerank score is below this (None = keep everything).
+    min_rerank_score: float | None = None
+
+    llm_model_name: str = "qwen/qwen3.8-27b"  # verify against Groq's model list
+    llm_reasoning_format: str | None = "hidden"  # set None for non-reasoning models
+
+
+def create_vector_store(cfg: Config, embedding_model: Embeddings):
+
+    if cfg.store_type == "chroma":
+        return ChromaVectorStore(
+            persist_directory=f"{cfg.index_dir}/chroma",
+            embedding_model=embedding_model,
+            collection_name=cfg.collection_name,
+        )
+
+    if cfg.store_type == "faiss":
+        return FAISSVectorStore(
+            persist_directory=f"{cfg.index_dir}/faiss",
+            embedding_model=embedding_model,
+            index_name=cfg.collection_name,
+        )
+
+    raise ValueError("store_type must be either 'chroma' or 'faiss'")
+
+
+SYSTEM_PROMPT = (
+    "You are a helpful AI assistant specialized in answering questions "
+    "using retrieved context.\n\n"
+    "Follow these rules:\n"
+    "1. Answer using only the provided context.\n"
+    "2. Do not make up information.\n"
+    "3. If the answer is not available in the context, clearly say that "
+    "you don't know.\n"
+    "4. Keep answers clear, accurate, and relevant.\n"
+    "5. Do not unnecessarily repeat information.\n\n"
+    "Context:\n{context}"
+)
+
+
 class LLM:
 
     def __init__(
@@ -75,47 +127,43 @@ class LLM:
         model_name: str = "qwen/qwen3.8-27b",
         temperature: float = 0.0,
         max_tokens: int = 2048,
+        reasoning_format: str | None = "hidden",
     ):
 
         self.model_name = model_name
-        
+
         print(f"Using Groq model: {model_name}")
-        
+
+        extra = {}
+        if reasoning_format:
+            extra["reasoning_format"] = reasoning_format
+
         self.model = ChatGroq(
             model=model_name,
             api_key=config("GROQ_API_KEY"),
             temperature=temperature,
             max_tokens=max_tokens,
+            **extra,
         )
 
         self.output_parser = StrOutputParser()
 
         self.prompt = ChatPromptTemplate.from_messages([
-            (
-                "system",
-                """
-                You are a helpful AI assistant specialized in
-                answering questions using retrieved context.
-
-                Follow these rules:
-                1. Answer using only the provided context.
-                2. Do not make up information.
-                3. If the answer is not available in the context,
-                   clearly say that you don't know.
-                4. Keep answers clear, accurate, and relevant.
-                5. Do not unnecessarily repeat information.
-
-                Context:
-                {context}
-                """
-            ),
-            (
-                "human",
-                "{question}"
-            )
+            ("system", SYSTEM_PROMPT),
+            ("human", "{question}"),
         ])
 
         self.chain = self.prompt | self.model | self.output_parser
+
+    def _run_config(self, run_name: str) -> dict:
+        return {
+            "run_name": run_name,
+            "tags": ["llm", "groq"],
+            "metadata": {
+                "model": self.model_name,
+                "temperature": self.model.temperature,
+            },
+        }
 
     def generate(
         self,
@@ -125,14 +173,11 @@ class LLM:
 
         response = self.chain.invoke(
             {"question": question, "context": context},
-            config={
-                "run_name": "groq_generate",
-                "tags": ["llm", "groq"],
-                "metadata": {"model": self.model_name, "temperature": self.model.temperature},
-            },
+            config=self._run_config("groq_generate"),
         )
 
-        return response
+        # Safety net in case the model still emits <think> blocks.
+        return strip_think(response)
 
     def stream(
         self,
@@ -140,15 +185,16 @@ class LLM:
         context: str,
     ):
 
-        for chunk in self.chain.stream({
-            "question": question,
-            "context": context,
-        }):
+        for chunk in self.chain.stream(
+            {"question": question, "context": context},
+            config=self._run_config("groq_stream"),
+        ):
             yield chunk
 
     def get_model(self):
         """Return the underlying LangChain chat model."""
         return self.model
+
 
 class Reranker:
 

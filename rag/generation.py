@@ -3,13 +3,19 @@ import argparse
 
 from langchain_core.documents import Document
 
-from vectors.faiss.store import FAISSVectorStore
-from vectors.chroma.store import ChromaVectorStore
-
-from common import (Config, SentenceTransformerEmbeddings, LLM, Reranker)
-from tracing import (setup_tracing, traceable, drop_self, docs_to_trace)
+from common import (
+    Config,
+    SentenceTransformerEmbeddings,
+    LLM,
+    Reranker,
+    create_vector_store,
+)
+from tracing import setup_tracing, traceable, drop_self, docs_to_trace
 
 setup_tracing()
+
+NO_ANSWER = "I don't know. I couldn't find relevant information in the provided documents."
+
 
 class Retriever:
 
@@ -26,6 +32,8 @@ class Retriever:
         retriever_k: int
     ) -> list[tuple[Document, float]]:
 
+        # NOTE: relevance scores depend on the store's distance function.
+        # For normalized embeddings, the store should use inner product / cosine.
         return self.vectorstore.similarity_search_with_relevance_scores(
             query,
             k=retriever_k,
@@ -41,42 +49,16 @@ class GenerationPipeline:
             self.cfg.embedding_model_name
         )
 
-        self.vector_store = self._initialize_vector_store()
+        self.vector_store = create_vector_store(self.cfg, self.embedding_model)
 
-        self.retriever = Retriever(
-            self.vector_store
-        )
+        self.retriever = Retriever(self.vector_store)
 
         self.reranker = Reranker(self.cfg.reranker_model_name)
-        
-        self.llm = LLM()
 
-    def _initialize_vector_store(self):
-
-        if self.cfg.store_type == "chroma":
-
-            return ChromaVectorStore(
-                persist_directory=(
-                    f"{self.cfg.index_dir}/chroma"
-                ),
-                embedding_model=self.embedding_model,
-                collection_name=self.cfg.collection_name,
-            )
-
-        elif self.cfg.store_type == "faiss":
-
-            return FAISSVectorStore(
-                persist_directory=(
-                    f"{self.cfg.index_dir}/faiss"
-                ),
-                embedding_model=self.embedding_model,
-                index_name=self.cfg.collection_name
-            )
-
-        raise ValueError(
-            "store_type must be either 'chroma' or 'faiss'"
+        self.llm = LLM(
+            model_name=self.cfg.llm_model_name,
+            reasoning_format=self.cfg.llm_reasoning_format,
         )
-
 
     def _retrieve(
         self,
@@ -93,12 +75,17 @@ class GenerationPipeline:
             retriever_k=retriever_k,
         )
 
-        return self.reranker.rerank(
+        reranked = self.reranker.rerank(
             query=query,
             documents=candidates,
             top_k=final_top_k,
         )
 
+        threshold = self.cfg.min_rerank_score
+        if threshold is not None:
+            reranked = [(d, s) for d, s in reranked if s >= threshold]
+
+        return reranked
 
     def _build_context(
         self,
@@ -107,17 +94,14 @@ class GenerationPipeline:
 
         context_parts = []
 
-        for i, (doc, score) in enumerate(documents, start=1):
+        for i, (doc, _score) in enumerate(documents, start=1):
 
             source = doc.metadata.get("source", "unknown")
 
             context_parts.append(
-                f"""
-                Document {i}
-                Source: {source}
-                Content:
-                {doc.page_content}
-                """
+                f"Document {i}\n"
+                f"Source: {source}\n"
+                f"Content:\n{doc.page_content}"
             )
 
         return "\n\n".join(context_parts)
@@ -160,12 +144,21 @@ class GenerationPipeline:
             print(f"Content length: {len(doc.page_content)}")
             print(f"Content: {doc.page_content}")
 
-        # 3. Generate answer
+        # Nothing relevant retrieved: skip the LLM call entirely.
+        if not contexts:
+            print("\n" + "=" * 80)
+            print("GENERATED ANSWER")
+            print("=" * 80)
+            print(NO_ANSWER)
+            return NO_ANSWER
+
+        context_str = self._build_context(contexts)
+
         generation_start = time.time()
 
         answer = self.llm.generate(
             question=query,
-            context=contexts
+            context=context_str,
         )
 
         generation_time = time.time() - generation_start
@@ -186,6 +179,8 @@ class GenerationPipeline:
 
 def main() -> None:
 
+    defaults = Config()
+
     p = argparse.ArgumentParser(
         description="Ask questions against the RAG index."
     )
@@ -194,31 +189,49 @@ def main() -> None:
         "--query",
         help="Single question; omit for interactive mode"
     )
-
+    p.add_argument("--index-dir", default=defaults.index_dir)
     p.add_argument(
-        "--index-dir",
-        default=Config().index_dir
+        "--store-type",
+        choices=["faiss", "chroma"],
+        default=defaults.store_type,
     )
-
-    p.add_argument(
-        "--top-k",
-        type=int,
-        default=Config().top_k
-    )
-
+    p.add_argument("--collection-name", default=defaults.collection_name)
+    p.add_argument("--top-k", type=int, default=defaults.top_k)
     p.add_argument(
         "--retriever-k",
         type=int,
-        default=Config().retriever_k,
+        default=defaults.retriever_k,
         help="Candidates fetched from the vector store before reranking"
+    )
+    p.add_argument(
+        "--min-score",
+        type=float,
+        default=defaults.min_rerank_score,
+        help="Drop chunks with a rerank score below this value"
+    )
+    p.add_argument("--model", default=defaults.llm_model_name, help="Groq model ID")
+    p.add_argument(
+        "--reasoning-format",
+        default=defaults.llm_reasoning_format,
+        help="Groq reasoning_format (e.g. hidden); use 'none' to disable"
     )
 
     args = p.parse_args()
 
+    reasoning_format = (
+        None if str(args.reasoning_format).lower() == "none"
+        else args.reasoning_format
+    )
+
     cfg = Config(
         index_dir=args.index_dir,
+        store_type=args.store_type,
+        collection_name=args.collection_name,
         top_k=args.top_k,
         retriever_k=args.retriever_k,
+        min_rerank_score=args.min_score,
+        llm_model_name=args.model,
+        llm_reasoning_format=reasoning_format,
     )
 
     pipeline = GenerationPipeline(cfg)
