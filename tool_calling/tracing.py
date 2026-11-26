@@ -36,4 +36,8 @@ def setup_tracing(project: str | None = None) -> bool:
 
     print(f"LangSmith tracing: ENABLED (project={os.environ['LANGSMITH_PROJECT']})")
     _configured = True
-    return True
+    return 
+    
+def drop_self(inputs: dict) -> dict:
+    """Keep `self` (model object, API key holder) out of the trace inputs."""
+    return {k: v for k, v in inputs.items() if k != "self"}

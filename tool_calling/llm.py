@@ -16,7 +16,7 @@ class LLM:
         # Model can be overridden from .env without touching code.
         self.model_name = model_name or config("GROQ_MODEL", default=DEFAULT_MODEL)
 
-        print("Using Groq model: %s", self.model_name)
+        print(f"Using Groq model: {self.model_name}")
 
         self.model = ChatGroq(
             model=self.model_name,
