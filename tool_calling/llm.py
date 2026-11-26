@@ -11,7 +11,7 @@ class LLM:
         self,
         model_name: str | None = None,
         temperature: float = 0.6,   # Qwen3 thinking mode: avoid 0.0 (repetition loops)
-        max_tokens: int = 4096,     # reasoning tokens count toward this budget
+        max_tokens: int = 512,     # reasoning tokens count toward this budget
     ):
         # Model can be overridden from .env without touching code.
         self.model_name = model_name or config("GROQ_MODEL", default=DEFAULT_MODEL)
