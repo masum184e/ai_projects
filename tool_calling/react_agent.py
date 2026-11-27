@@ -62,15 +62,17 @@ def tool_error_handling(request, handler):
             status="error",
         )
 
-class CreateAgent:
+class ReactAgent:
 
     def __init__(self):
 
         # Enable tracing BEFORE building/invoking anything
         self.tracing_enabled = setup_tracing()
+        self.threads = {}
 
         # Get raw model
-        self.model = LLM().get_model()
+        self.llm = LLM()
+        self.model = self.llm.get_model()
 
         # Register tools
         self.tools = [
@@ -114,20 +116,26 @@ class CreateAgent:
                 "metadata": {"thread_id": thread_id},
             },
         )
+
+        self.threads[thread_id] = result["messages"]
         return _extract_text(result["messages"][-1])
 
     def reset(self, thread_id: str = "default") -> None:
         """Forget a thread's history."""
         self.checkpointer.delete_thread(thread_id)
+        self.threads.pop(thread_id, None)
 
     @property
     def model_name(self) -> str:
         return getattr(self.model, "model_name", "unknown")
 
-
+    @property
+    def groq_api_key(self):
+        return self.llm.groq_api_key
+    
 def main():
 
-    agent = CreateAgent()
+    agent = ReactAgent()
     thread_id = "create_agent"
 
     response = agent.chat(

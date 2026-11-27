@@ -31,3 +31,7 @@ class LLM:
     def get_model(self) -> ChatGroq:
         """Return the underlying LangChain chat model."""
         return self.model
+    
+    @property
+    def groq_api_key(self):
+        return config("GROQ_API_KEY")
