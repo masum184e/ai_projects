@@ -1,20 +1,29 @@
 import os
+import re
 import json
+import asyncio
 import argparse
-
 import pandas as pd
 from decouple import config
 from tqdm import tqdm
 from openai import AsyncOpenAI
-from langchain_huggingface import HuggingFaceEmbeddings
+from tqdm.asyncio import tqdm_asyncio
+# from langchain_huggingface import HuggingFaceEmbeddings
 
+from ragas.embeddings import HuggingFaceEmbeddings
 from ragas.llms import llm_factory
 from ragas import evaluate, EvaluationDataset, RunConfig
-from ragas.metrics import (
+# from ragas.metrics import (
+#     Faithfulness,
+#     ResponseRelevancy,
+#     LLMContextPrecisionWithReference,
+#     LLMContextRecall,
+# )
+from ragas.metrics.collections import (
     Faithfulness,
-    ResponseRelevancy,
-    LLMContextPrecisionWithReference,
-    LLMContextRecall,
+    AnswerRelevancy,
+    ContextPrecisionWithReference,
+    ContextRecall,
 )
 
 from common import Config
@@ -27,6 +36,8 @@ INPUT_COLS = {"user_input", "response", "retrieved_contexts", "reference"}
 class RAGASEvaluator:
 
     def __init__(self, judge_model="qwen/qwen3.8-27b", max_concurrency=1):
+
+        self.max_concurrency = max_concurrency
 
         # Embeddings (used by AnswerRelevancy)
         self.embeddings = HuggingFaceEmbeddings(
@@ -50,17 +61,23 @@ class RAGASEvaluator:
             max_tokens=4096,
         )
 
-        self.metrics = [
-            Faithfulness(),
-            # Groq rejects n>1, and the default strictness=3 asks for 3 generations
-            ResponseRelevancy(strictness=1),
-            LLMContextPrecisionWithReference(),
-            LLMContextRecall(),
-        ]
+        # self.metrics = [
+        #     Faithfulness(),
+        #     # Groq rejects n>1, and the default strictness=3 asks for 3 generations
+        #     ResponseRelevancy(strictness=1),
+        #     LLMContextPrecisionWithReference(),
+        #     LLMContextRecall(),
+        # ]
+        self.faithfulness = Faithfulness(llm=self.evaluator_llm)
+        self.answer_relevancy = AnswerRelevancy(
+            llm=self.evaluator_llm, embeddings=self.embeddings
+        )
+        self.context_precision = ContextPrecisionWithReference(llm=self.evaluator_llm)
+        self.context_recall = ContextRecall(llm=self.evaluator_llm)
 
         # Keep workers low to stay under Groq rate limits
         self.run_config = RunConfig(
-            max_workers=max_concurrency,
+            max_workers=self.max_concurrency,
             timeout=180,
             max_retries=10,
             max_wait=60,
@@ -103,26 +120,134 @@ class RAGASEvaluator:
 
         return rows
 
+    @staticmethod
+    def _retry_delay(message, attempt):
+        """Read Groq's 'try again in 20.7s' / '1m5.2s' hint, else back off."""
+
+        match = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", message)
+        if match:
+            minutes = int(match.group(1) or 0)
+            seconds = float(match.group(2))
+            return minutes * 60 + seconds + 1.0
+
+        return min(60.0, 5.0 * 2 ** (attempt - 1))
+
+    async def _safe_score(
+        self, name, semaphore, ascore_fn, max_attempts=6, **kwargs
+    ):
+        """Run one metric, waiting and retrying on 429 rate limits.
+
+        Returns NaN (instead of crashing the whole run) if it still fails.
+        """
+
+        for attempt in range(1, max_attempts + 1):
+            wait = None
+
+            async with semaphore:
+                try:
+                    result = await ascore_fn(**kwargs)
+                    return float(result.value)
+                except Exception as e:
+                    message = str(e)
+                    rate_limited = (
+                        "429" in message
+                        or "rate_limit" in message.lower()
+                    )
+
+                    if rate_limited and attempt < max_attempts:
+                        wait = self._retry_delay(message, attempt)
+                    else:
+                        print(f"\n[{name}] failed: {type(e).__name__}: {e}")
+                        return float("nan")
+
+            # Sleep *outside* the semaphore so other metrics can proceed
+            print(
+                f"\n[{name}] rate limited, retrying in {wait:.0f}s "
+                f"(attempt {attempt}/{max_attempts})"
+            )
+            await asyncio.sleep(wait)
+
+        return float("nan")
+
+    async def _score_row(self, row, semaphore):
+
+        faith, relevancy, precision, recall = await asyncio.gather(
+            self._safe_score(
+                "faithfulness", semaphore,
+                self.faithfulness.ascore,
+                user_input=row["user_input"],
+                response=row["response"],
+                retrieved_contexts=row["retrieved_contexts"],
+            ),
+            self._safe_score(
+                "answer_relevancy", semaphore,
+                self.answer_relevancy.ascore,
+                user_input=row["user_input"],
+                response=row["response"],
+            ),
+            self._safe_score(
+                "context_precision", semaphore,
+                self.context_precision.ascore,
+                user_input=row["user_input"],
+                reference=row["reference"],
+                retrieved_contexts=row["retrieved_contexts"],
+            ),
+            self._safe_score(
+                "context_recall", semaphore,
+                self.context_recall.ascore,
+                user_input=row["user_input"],
+                retrieved_contexts=row["retrieved_contexts"],
+                reference=row["reference"],
+            ),
+        )
+
+        return {
+            "faithfulness": faith,
+            "answer_relevancy": relevancy,
+            "context_precision": precision,
+            "context_recall": recall,
+        }
+
+    async def _evaluate_async(self, rows):
+
+        semaphore = asyncio.Semaphore(self.max_concurrency)
+
+        tasks = [self._score_row(row, semaphore) for row in rows]
+
+        return await tqdm_asyncio.gather(
+            *tasks,
+            desc="Scoring with RAGAS",
+            unit="question",
+            colour="blue",
+        )
+
     def evaluate_rag(self, test_data, generation):
 
         rows = self.prepare_rows(test_data, generation)
-        dataset = EvaluationDataset.from_list(rows)
-        result = evaluate(
-            dataset=dataset,
-            metrics=self.metrics,
-            llm=self.evaluator_llm,
-            embeddings=self.embeddings,
-            run_config=self.run_config,
-            raise_exceptions=False,  # failed jobs become NaN instead of crashing
-            show_progress=True,
-        )
+        # dataset = EvaluationDataset.from_list(rows)
+        # result = evaluate(
+        #     dataset=dataset,
+        #     metrics=self.metrics,
+        #     llm=self.evaluator_llm,
+        #     embeddings=self.embeddings,
+        #     run_config=self.run_config,
+        #     raise_exceptions=False,  # failed jobs become NaN instead of crashing
+        #     show_progress=True,
+        # )
 
-        df = result.to_pandas()
+        # df = result.to_pandas()
 
-        # Keep the CSV readable
+        scored = asyncio.run(self._evaluate_async(rows))
+        df = pd.concat([pd.DataFrame(rows), pd.DataFrame(scored)], axis=1)
+
         df["retrieved_contexts"] = df["retrieved_contexts"].apply(
             lambda c: json.dumps(list(c), ensure_ascii=False)
         )
+
+        # # Keep the CSV readable
+        # df["retrieved_contexts"] = df["retrieved_contexts"].apply(
+        #     lambda c: json.dumps(list(c), ensure_ascii=False)
+        # )
 
         return df
 
