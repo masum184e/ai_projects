@@ -4,7 +4,7 @@ import argparse
 
 # import pandas as pd
 from decouple import config
-# from tqdm import tqdm
+from tqdm import tqdm
 from openai import AsyncOpenAI
 
 # from langchain_openai import ChatOpenAI
@@ -22,10 +22,8 @@ from ragas.llms import llm_factory
 # )
 
 from common import Config
-from generation import GenerationPipeline
+from generation import GenerationPipeline, NO_ANSWER
 
-
-# NO_ANSWER = "I couldn't find relevant information to answer this question."
 
 # # Columns that come from the dataset (everything else is a metric column)
 # INPUT_COLS = {"user_input", "response", "retrieved_contexts", "reference"}
@@ -97,40 +95,43 @@ class RAGASEvaluator:
 
         return data["items"]
 
-#     def prepare_rows(self, test_data, generation):
-#         rows = []
+    def prepare_rows(self, test_data, generation):
+        rows = []
 
-#         for item in tqdm(test_data, desc="Generating RAG Answers",
-#                          unit="question", colour="green"):
-#             question = item["question"]
+        for item in tqdm(test_data, desc="Generating RAG Answers",
+                         unit="question", colour="green"):
+            question = item["question"]
 
-#             docs = generation._retrieve(query=question)  # retrieve + rerank (+ threshold)
-#             context_str = generation._build_context(docs)
-#             chunks = [_chunk_text(d) for d in docs]  # list[str] for RAGAS
+            docs = generation._retrieve(query=question)
+            context_str = generation._build_context(docs)
 
-#             if docs:
-#                 answer = generation.llm.generate(
-#                     question=question,
-#                     context=context_str,
-#                 )
-#             else:
-#                 answer = NO_ANSWER
+            # Extract documents from (document, score) tuples
+            documents = [d[0] if isinstance(d, tuple) else d for d in docs]
+            chunks = [d.page_content for d in documents]
 
-#             rows.append({
-#                 "user_input": question,
-#                 "response": answer,
-#                 "retrieved_contexts": chunks,  # the exact chunks the LLM saw
-#                 "reference": item["ground_truth_answer"],
-#             })
+            if docs:
+                answer = generation.llm.generate(
+                    question=question,
+                    context=context_str,
+                )
+            else:
+                answer = NO_ANSWER
 
-#         return rows
+            rows.append({
+                "user_input": question,
+                "response": answer,
+                "retrieved_contexts": chunks,  # the exact chunks the LLM saw
+                "reference": item["ground_truth_answer"],
+            })
+
+        return rows
 
 #     # ------------------------------------------------------------------
 #     # Scoring
 #     # ------------------------------------------------------------------
-#     def evaluate_rag(self, test_data, generation):
+    def evaluate_rag(self, test_data, generation):
 
-#         rows = self.prepare_rows(test_data, generation)
+        rows = self.prepare_rows(test_data, generation)
 #         dataset = EvaluationDataset.from_list(rows)
 
 #         result = evaluate(
@@ -184,8 +185,8 @@ def main():
 
     print(f"Total evaluation questions: {len(test_data)}")
 
-#     # Evaluate
-#     df = evaluator.evaluate_rag(test_data, generation)
+    # Evaluate
+    df = evaluator.evaluate_rag(test_data, generation)
 
 #     # Save results
 #     os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
