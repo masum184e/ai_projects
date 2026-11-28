@@ -11,15 +11,15 @@ from openai import AsyncOpenAI
 from langchain_huggingface import HuggingFaceEmbeddings
 
 from ragas.llms import llm_factory
-# from ragas import evaluate, EvaluationDataset, RunConfig
+from ragas import evaluate, EvaluationDataset, RunConfig
 # from ragas.llms import LangchainLLMWrapper
 # from ragas.embeddings import LangchainEmbeddingsWrapper
-# from ragas.metrics import (
-#     Faithfulness,
-#     ResponseRelevancy,
-#     LLMContextPrecisionWithReference,
-#     LLMContextRecall,
-# )
+from ragas.metrics import (
+    Faithfulness,
+    ResponseRelevancy,
+    LLMContextPrecisionWithReference,
+    LLMContextRecall,
+)
 
 from common import Config
 from generation import GenerationPipeline, NO_ANSWER
@@ -27,21 +27,6 @@ from generation import GenerationPipeline, NO_ANSWER
 
 # # Columns that come from the dataset (everything else is a metric column)
 # INPUT_COLS = {"user_input", "response", "retrieved_contexts", "reference"}
-
-
-# def _chunk_text(doc):
-#     """Extract plain text from a retrieved chunk. Adjust to your doc type."""
-
-#     if isinstance(doc, str):
-#         return doc
-#     if hasattr(doc, "page_content"):
-#         return doc.page_content
-#     if isinstance(doc, dict):
-#         return doc.get("page_content") or doc.get("text") or doc.get("content") or ""
-#     if hasattr(doc, "text"):
-#         return doc.text
-#     return str(doc)
-
 
 class RAGASEvaluator:
 
@@ -69,21 +54,21 @@ class RAGASEvaluator:
             max_tokens=4096,
         )
 
-#         self.metrics = [
-#             Faithfulness(),
-#             # Groq rejects n>1; default strictness=3 requests 3 generations
-#             ResponseRelevancy(strictness=1),
-#             LLMContextPrecisionWithReference(),
-#             LLMContextRecall(),
-#         ]
+        self.metrics = [
+            Faithfulness(),
+            # Groq rejects n>1, and the default strictness=3 asks for 3 generations
+            ResponseRelevancy(strictness=1),
+            LLMContextPrecisionWithReference(),
+            LLMContextRecall(),
+        ]
 
-#         # Keep workers low to stay under Groq rate limits
-#         self.run_config = RunConfig(
-#             max_workers=max_concurrency,
-#             timeout=180,
-#             max_retries=10,
-#             max_wait=60,
-#         )
+        # Keep workers low to stay under Groq rate limits
+        self.run_config = RunConfig(
+            max_workers=max_concurrency,
+            timeout=180,
+            max_retries=10,
+            max_wait=60,
+        )
 
 #     # ------------------------------------------------------------------
 #     # Data
@@ -132,17 +117,17 @@ class RAGASEvaluator:
     def evaluate_rag(self, test_data, generation):
 
         rows = self.prepare_rows(test_data, generation)
-#         dataset = EvaluationDataset.from_list(rows)
-
-#         result = evaluate(
-#             dataset=dataset,
-#             metrics=self.metrics,
-#             llm=self.evaluator_llm,
-#             embeddings=self.embeddings,
-#             run_config=self.run_config,
-#             raise_exceptions=False,  # failed jobs become NaN instead of crashing
-#             show_progress=True,
-#         )
+        dataset = EvaluationDataset.from_list(rows)
+        result = evaluate(
+            dataset=dataset,
+            metrics=self.metrics,
+            llm=self.evaluator_llm,
+            embeddings=self.embeddings,
+            run_config=self.run_config,
+            raise_exceptions=False,  # failed jobs become NaN instead of crashing
+            show_progress=True,
+        )
+        print(result)
 
 #         df = result.to_pandas()
 
