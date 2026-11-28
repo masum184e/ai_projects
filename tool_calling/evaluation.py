@@ -1,16 +1,16 @@
 # import os
 import json
-# import uuid
+import uuid
 import argparse
 # import pandas as pd
 from decouple import config
-# from tqdm import tqdm
+from tqdm import tqdm
 from openai import AsyncOpenAI
 
 from ragas.llms import llm_factory
 from ragas import evaluate, EvaluationDataset, RunConfig
-# from ragas.messages import AIMessage
-# from ragas.integrations.langgraph import convert_to_ragas_messages
+from ragas.messages import AIMessage
+from ragas.integrations.langgraph import convert_to_ragas_messages
 from ragas.metrics import (
     AgentGoalAccuracyWithReference,
     ToolCallAccuracy,
@@ -67,42 +67,36 @@ class AgentEvaluator:
 
         return data["items"]
 
-#     def prepare_rows(self, test_data, agent):
-#         rows = []
+    def prepare_rows(self, test_data, agent):
+        rows = []
 
-#         for item in tqdm(test_data, desc="Running Agent", unit="case", colour="green"):
-#             thread_id = f"eval-{item['id']}-{uuid.uuid4().hex[:6]}"
+        for item in tqdm(test_data, desc="Running Agent", unit="case", colour="green"):
 
-#             try:
-#                 answer = agent.chat(item["user_input"], thread_id=thread_id)
-#                 messages = convert_to_ragas_messages(agent.threads.get(thread_id, []))
-#                 if not messages:
-#                     raise ValueError("no messages recorded for this thread")
-#             except Exception as e:
-#                 print(f"\n[{item['id']}] agent failed: {type(e).__name__}: {e}")
-#                 continue
-#             finally:
-#                 agent.reset(thread_id)
+            thread_id = f"eval-{item['id']}-{uuid.uuid4().hex[:6]}"
+            answer = agent.chat(item["user_input"], thread_id=thread_id)
 
-#             tools_called = [
-#                 tc.name
-#                 for m in messages
-#                 if isinstance(m, AIMessage) and m.tool_calls
-#                 for tc in m.tool_calls
-#             ]
+            messages = convert_to_ragas_messages(agent.threads.get(thread_id, []))
+            agent.reset(thread_id)
 
-#             rows.append({
-#                 "user_input": messages,  # the full conversation the agent had
-#                 "reference": item["reference"],
-#                 "reference_tool_calls": item["reference_tool_calls"],
-#                 # kept for the CSV only
-#                 "id": item["id"],
-#                 "question": item["user_input"],
-#                 "answer": answer,
-#                 "tools_called": tools_called,
-#             })
+            tools_called = [
+                tc.name
+                for m in messages
+                if isinstance(m, AIMessage) and m.tool_calls
+                for tc in m.tool_calls
+            ]
 
-#         return rows
+            rows.append({
+                "user_input": messages,  # the full conversation the agent had
+                "reference": item["reference"],
+                "reference_tool_calls": item["reference_tool_calls"],
+                # kept for the CSV only
+                "id": item["id"],
+                "question": item["user_input"],
+                "answer": answer,
+                "tools_called": tools_called,
+            })
+
+        return rows
 
 #     def score(self, rows, metric):
 #         dataset = EvaluationDataset.from_list(
@@ -123,11 +117,9 @@ class AgentEvaluator:
 
 #         return scores[metric_col].tolist()
 
-#     def evaluate_agent(self, test_data, agent):
+    def evaluate_agent(self, test_data, agent):
 
-#         rows = self.prepare_rows(test_data, agent)
-#         if not rows:
-#             raise SystemExit("No agent runs succeeded, nothing to evaluate.")
+        rows = self.prepare_rows(test_data, agent)
 
 #         # Goal accuracy: every case
 #         goal = self.score(rows, self.goal_metric)
@@ -179,8 +171,8 @@ def main():
 
     print(f"Total evaluation cases: {len(test_data)}")
 
-#     # Evaluate
-#     df = evaluator.evaluate_agent(test_data, agent)
+    # Evaluate
+    df = evaluator.evaluate_agent(test_data, agent)
 
 #     # Save results
 #     os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
