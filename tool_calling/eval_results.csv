@@ -1,0 +1,39 @@
+id,agent_goal_accuracy,tool_call_accuracy,tools_called,answer_contains_all,no_unexpected_tools,hit_iteration_limit,final_answer,error,metric_error
+single_math,0.0,1.0,['add_numbers'],True,True,False,10 + 20 = **30**,,
+single_weather,1.0,1.0,['get_weather'],True,True,False,The weather in Dhaka is currently sunny with a temperature of 30°C.,,
+single_user_lookup,0.0,1.0,['get_user_info'],True,True,False,"Here's the information for user 101:
+
+- **Name:** John
+- **Age:** 25",,
+no_tool_needed,0.0,,[],True,True,False,"Elon Musk is a prominent entrepreneur, engineer, and investor known for his leadership in several major technology and aerospace companies.
+
+Here are the key aspects of his profile:
+
+1.  **Tesla, Inc.**: He serves as the CEO and Chief Product Architect. Tesla is a leading electric vehicle and clean energy company.
+2.  **SpaceX**: He is the CEO and Chief Engineer of SpaceX, a private aerospace manufacturer and space transport services company that has significantly advanced reusable rocket technology.
+3.  **Other Ventures**:
+    *   **Neuralink**: He co-founded this neurotechnology company developing brain-machine interfaces.
+    *   **The Boring Company**: He founded this infrastructure and tunnel construction services company.
+    *   **X (formerly Twitter)**: He acquired the social media platform in 2022 and currently serves as its owner and executive chairman.
+4.  **Background**: Before Tesla and SpaceX, Musk was an early co-founder of **X.com**, which merged with Confinity to become **PayPal**. He is also an early investor in **Zip2**.
+
+Musk is consistently ranked as one of the wealthiest individuals in the world and is a highly influential figure in discussions about the future of transportation, space exploration, and artificial intelligence.",,
+dependent_math,1.0,1.0,"['add_numbers', 'add_numbers']",True,True,False,"Here's the result:
+
+- 10 + 20 = **30**
+- 30 + 10 = **40**
+
+The final answer is **40**.",,
+multi_tool_full,1.0,1.0,"['add_numbers', 'get_weather', 'get_user_info', 'add_numbers']",True,True,False,"Here are all your answers:
+
+**Who is Elon Musk?**
+Elon Musk is a South African-American entrepreneur and engineer known for his roles as the CEO of Tesla (electric vehicles), SpaceX (aerospace), and X (formerly Twitter). He is also involved with Neuralink, The Boring Company, and xAI. He's one of the world's wealthiest individuals.
+
+**10 + 20 =** 30
+
+**Weather in Dhaka:** Sunny, 30°C
+
+**User 101:** John, age 25
+
+**Previous sum (30) + 10 =** 40",,
+unknown_user_error_handling,1.0,1.0,['get_user_info'],True,True,False,No user was found with ID 999999. That ID doesn't appear to exist in the system.,,

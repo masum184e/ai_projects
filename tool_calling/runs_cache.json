@@ -1,0 +1,292 @@
+[
+  {
+    "messages": [
+      {
+        "content": "Calculate 10 + 20.",
+        "metadata": null,
+        "type": "human"
+      },
+      {
+        "content": "",
+        "metadata": null,
+        "type": "ai",
+        "tool_calls": [
+          {
+            "name": "add_numbers",
+            "args": {
+              "a": 10,
+              "b": 20
+            }
+          }
+        ]
+      },
+      {
+        "content": "30",
+        "metadata": null,
+        "type": "tool"
+      },
+      {
+        "content": "10 + 20 = **30**",
+        "metadata": null,
+        "type": "ai",
+        "tool_calls": null
+      }
+    ],
+    "final_answer": "10 + 20 = **30**",
+    "error": null
+  },
+  {
+    "messages": [
+      {
+        "content": "What's the weather in Dhaka?",
+        "metadata": null,
+        "type": "human"
+      },
+      {
+        "content": "",
+        "metadata": null,
+        "type": "ai",
+        "tool_calls": [
+          {
+            "name": "get_weather",
+            "args": {
+              "city": "Dhaka"
+            }
+          }
+        ]
+      },
+      {
+        "content": "Weather in Dhaka: Sunny, 30\u00b0C",
+        "metadata": null,
+        "type": "tool"
+      },
+      {
+        "content": "The weather in Dhaka is currently sunny with a temperature of 30\u00b0C.",
+        "metadata": null,
+        "type": "ai",
+        "tool_calls": null
+      }
+    ],
+    "final_answer": "The weather in Dhaka is currently sunny with a temperature of 30\u00b0C.",
+    "error": null
+  },
+  {
+    "messages": [
+      {
+        "content": "Get information about user 101.",
+        "metadata": null,
+        "type": "human"
+      },
+      {
+        "content": "I'll look up user 101's profile for you.\n\n",
+        "metadata": null,
+        "type": "ai",
+        "tool_calls": [
+          {
+            "name": "get_user_info",
+            "args": {
+              "user_id": "101"
+            }
+          }
+        ]
+      },
+      {
+        "content": "{\"name\": \"John\", \"age\": 25}",
+        "metadata": null,
+        "type": "tool"
+      },
+      {
+        "content": "Here's the information for user 101:\n\n- **Name:** John\n- **Age:** 25",
+        "metadata": null,
+        "type": "ai",
+        "tool_calls": null
+      }
+    ],
+    "final_answer": "Here's the information for user 101:\n\n- **Name:** John\n- **Age:** 25",
+    "error": null
+  },
+  {
+    "messages": [
+      {
+        "content": "Who is Elon Musk?",
+        "metadata": null,
+        "type": "human"
+      },
+      {
+        "content": "Elon Musk is a prominent entrepreneur, engineer, and investor known for his leadership in several major technology and aerospace companies.\n\nHere are the key aspects of his profile:\n\n1.  **Tesla, Inc.**: He serves as the CEO and Chief Product Architect. Tesla is a leading electric vehicle and clean energy company.\n2.  **SpaceX**: He is the CEO and Chief Engineer of SpaceX, a private aerospace manufacturer and space transport services company that has significantly advanced reusable rocket technology.\n3.  **Other Ventures**:\n    *   **Neuralink**: He co-founded this neurotechnology company developing brain-machine interfaces.\n    *   **The Boring Company**: He founded this infrastructure and tunnel construction services company.\n    *   **X (formerly Twitter)**: He acquired the social media platform in 2022 and currently serves as its owner and executive chairman.\n4.  **Background**: Before Tesla and SpaceX, Musk was an early co-founder of **X.com**, which merged with Confinity to become **PayPal**. He is also an early investor in **Zip2**.\n\nMusk is consistently ranked as one of the wealthiest individuals in the world and is a highly influential figure in discussions about the future of transportation, space exploration, and artificial intelligence.",
+        "metadata": null,
+        "type": "ai",
+        "tool_calls": null
+      }
+    ],
+    "final_answer": "Elon Musk is a prominent entrepreneur, engineer, and investor known for his leadership in several major technology and aerospace companies.\n\nHere are the key aspects of his profile:\n\n1.  **Tesla, Inc.**: He serves as the CEO and Chief Product Architect. Tesla is a leading electric vehicle and clean energy company.\n2.  **SpaceX**: He is the CEO and Chief Engineer of SpaceX, a private aerospace manufacturer and space transport services company that has significantly advanced reusable rocket technology.\n3.  **Other Ventures**:\n    *   **Neuralink**: He co-founded this neurotechnology company developing brain-machine interfaces.\n    *   **The Boring Company**: He founded this infrastructure and tunnel construction services company.\n    *   **X (formerly Twitter)**: He acquired the social media platform in 2022 and currently serves as its owner and executive chairman.\n4.  **Background**: Before Tesla and SpaceX, Musk was an early co-founder of **X.com**, which merged with Confinity to become **PayPal**. He is also an early investor in **Zip2**.\n\nMusk is consistently ranked as one of the wealthiest individuals in the world and is a highly influential figure in discussions about the future of transportation, space exploration, and artificial intelligence.",
+    "error": null
+  },
+  {
+    "messages": [
+      {
+        "content": "Calculate 10 + 20, then add 10 more to that sum.",
+        "metadata": null,
+        "type": "human"
+      },
+      {
+        "content": "I'll work through this in two steps. First, let me calculate 10 + 20.\n\n",
+        "metadata": null,
+        "type": "ai",
+        "tool_calls": [
+          {
+            "name": "add_numbers",
+            "args": {
+              "a": 10,
+              "b": 20
+            }
+          }
+        ]
+      },
+      {
+        "content": "30",
+        "metadata": null,
+        "type": "tool"
+      },
+      {
+        "content": "Now I'll add 10 more to that sum (30 + 10):\n\n",
+        "metadata": null,
+        "type": "ai",
+        "tool_calls": [
+          {
+            "name": "add_numbers",
+            "args": {
+              "a": 30,
+              "b": 10
+            }
+          }
+        ]
+      },
+      {
+        "content": "40",
+        "metadata": null,
+        "type": "tool"
+      },
+      {
+        "content": "Here's the result:\n\n- 10 + 20 = **30**\n- 30 + 10 = **40**\n\nThe final answer is **40**.",
+        "metadata": null,
+        "type": "ai",
+        "tool_calls": null
+      }
+    ],
+    "final_answer": "Here's the result:\n\n- 10 + 20 = **30**\n- 30 + 10 = **40**\n\nThe final answer is **40**.",
+    "error": null
+  },
+  {
+    "messages": [
+      {
+        "content": "Who is Elon Musk? Calculate 10 + 20. Get the weather in Dhaka. Get information about user 101. Add 10 more with the previous sum.",
+        "metadata": null,
+        "type": "human"
+      },
+      {
+        "content": "I'll handle these requests. Let me start with the ones that are independent.\n\n",
+        "metadata": null,
+        "type": "ai",
+        "tool_calls": [
+          {
+            "name": "add_numbers",
+            "args": {
+              "a": 10,
+              "b": 20
+            }
+          },
+          {
+            "name": "get_weather",
+            "args": {
+              "city": "Dhaka"
+            }
+          },
+          {
+            "name": "get_user_info",
+            "args": {
+              "user_id": "101"
+            }
+          }
+        ]
+      },
+      {
+        "content": "30",
+        "metadata": null,
+        "type": "tool"
+      },
+      {
+        "content": "Weather in Dhaka: Sunny, 30\u00b0C",
+        "metadata": null,
+        "type": "tool"
+      },
+      {
+        "content": "{\"name\": \"John\", \"age\": 25}",
+        "metadata": null,
+        "type": "tool"
+      },
+      {
+        "content": "Now let me add 10 to the previous sum (30):\n\n",
+        "metadata": null,
+        "type": "ai",
+        "tool_calls": [
+          {
+            "name": "add_numbers",
+            "args": {
+              "a": 30,
+              "b": 10
+            }
+          }
+        ]
+      },
+      {
+        "content": "40",
+        "metadata": null,
+        "type": "tool"
+      },
+      {
+        "content": "Here are all your answers:\n\n**Who is Elon Musk?**\nElon Musk is a South African-American entrepreneur and engineer known for his roles as the CEO of Tesla (electric vehicles), SpaceX (aerospace), and X (formerly Twitter). He is also involved with Neuralink, The Boring Company, and xAI. He's one of the world's wealthiest individuals.\n\n**10 + 20 =** 30\n\n**Weather in Dhaka:** Sunny, 30\u00b0C\n\n**User 101:** John, age 25\n\n**Previous sum (30) + 10 =** 40",
+        "metadata": null,
+        "type": "ai",
+        "tool_calls": null
+      }
+    ],
+    "final_answer": "Here are all your answers:\n\n**Who is Elon Musk?**\nElon Musk is a South African-American entrepreneur and engineer known for his roles as the CEO of Tesla (electric vehicles), SpaceX (aerospace), and X (formerly Twitter). He is also involved with Neuralink, The Boring Company, and xAI. He's one of the world's wealthiest individuals.\n\n**10 + 20 =** 30\n\n**Weather in Dhaka:** Sunny, 30\u00b0C\n\n**User 101:** John, age 25\n\n**Previous sum (30) + 10 =** 40",
+    "error": null
+  },
+  {
+    "messages": [
+      {
+        "content": "Get information about user 999999.",
+        "metadata": null,
+        "type": "human"
+      },
+      {
+        "content": "",
+        "metadata": null,
+        "type": "ai",
+        "tool_calls": [
+          {
+            "name": "get_user_info",
+            "args": {
+              "user_id": "999999"
+            }
+          }
+        ]
+      },
+      {
+        "content": "No user found with ID '999999'. Tell the user the ID does not exist; do not guess.",
+        "metadata": null,
+        "type": "tool"
+      },
+      {
+        "content": "No user was found with ID 999999. That ID doesn't appear to exist in the system.",
+        "metadata": null,
+        "type": "ai",
+        "tool_calls": null
+      }
+    ],
+    "final_answer": "No user was found with ID 999999. That ID doesn't appear to exist in the system.",
+    "error": null
+  }
+]
