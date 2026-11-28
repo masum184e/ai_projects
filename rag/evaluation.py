@@ -1,34 +1,48 @@
-import os
-import re
+# import os
 import json
-import asyncio
 import argparse
 
-import pandas as pd
+# import pandas as pd
 from decouple import config
+# from tqdm import tqdm
 from openai import AsyncOpenAI
-from tqdm import tqdm
-from tqdm.asyncio import tqdm_asyncio
+
+# from langchain_openai import ChatOpenAI
+from langchain_huggingface import HuggingFaceEmbeddings
 
 from ragas.llms import llm_factory
-from ragas.embeddings import HuggingFaceEmbeddings
-from ragas.metrics.collections import (
-    Faithfulness,
-    AnswerRelevancy,
-    ContextPrecisionWithReference,
-    ContextRecall,
-)
+# from ragas import evaluate, EvaluationDataset, RunConfig
+# from ragas.llms import LangchainLLMWrapper
+# from ragas.embeddings import LangchainEmbeddingsWrapper
+# from ragas.metrics import (
+#     Faithfulness,
+#     ResponseRelevancy,
+#     LLMContextPrecisionWithReference,
+#     LLMContextRecall,
+# )
 
 from common import Config
 from generation import GenerationPipeline
 
 
-METRIC_NAMES = [
-    "faithfulness",
-    "answer_relevancy",
-    "context_precision",
-    "context_recall",
-]
+# NO_ANSWER = "I couldn't find relevant information to answer this question."
+
+# # Columns that come from the dataset (everything else is a metric column)
+# INPUT_COLS = {"user_input", "response", "retrieved_contexts", "reference"}
+
+
+# def _chunk_text(doc):
+#     """Extract plain text from a retrieved chunk. Adjust to your doc type."""
+
+#     if isinstance(doc, str):
+#         return doc
+#     if hasattr(doc, "page_content"):
+#         return doc.page_content
+#     if isinstance(doc, dict):
+#         return doc.get("page_content") or doc.get("text") or doc.get("content") or ""
+#     if hasattr(doc, "text"):
+#         return doc.text
+#     return str(doc)
 
 
 class RAGASEvaluator:
@@ -57,23 +71,25 @@ class RAGASEvaluator:
             max_tokens=4096,
         )
 
-        # Metric scorers
-        self.faithfulness = Faithfulness(llm=self.evaluator_llm)
-        self.answer_relevancy = AnswerRelevancy(
-            llm=self.evaluator_llm,
-            embeddings=self.embeddings,
-        )
-        self.context_precision = ContextPrecisionWithReference(
-            llm=self.evaluator_llm
-        )
-        self.context_recall = ContextRecall(llm=self.evaluator_llm)
+#         self.metrics = [
+#             Faithfulness(),
+#             # Groq rejects n>1; default strictness=3 requests 3 generations
+#             ResponseRelevancy(strictness=1),
+#             LLMContextPrecisionWithReference(),
+#             LLMContextRecall(),
+#         ]
 
-        # Limit parallel LLM calls to stay under Groq rate limits
-        self.max_concurrency = max_concurrency
+#         # Keep workers low to stay under Groq rate limits
+#         self.run_config = RunConfig(
+#             max_workers=max_concurrency,
+#             timeout=180,
+#             max_retries=10,
+#             max_wait=60,
+#         )
 
-    # ------------------------------------------------------------------
-    # Data
-    # ------------------------------------------------------------------
+#     # ------------------------------------------------------------------
+#     # Data
+#     # ------------------------------------------------------------------
     def load_dataset(self, dataset_path):
 
         with open(dataset_path, "r", encoding="utf-8") as f:
@@ -81,153 +97,60 @@ class RAGASEvaluator:
 
         return data["items"]
 
-    def prepare_rows(self, test_data, generation):
-        rows = []
+#     def prepare_rows(self, test_data, generation):
+#         rows = []
 
-        for item in tqdm(test_data, desc="Generating RAG Answers",
-                         unit="question", colour="green"):
-            question = item["question"]
+#         for item in tqdm(test_data, desc="Generating RAG Answers",
+#                          unit="question", colour="green"):
+#             question = item["question"]
 
-            docs = generation._retrieve(query=question)  # retrieve + rerank (+ threshold)
-            context_str = generation._build_context(docs)
+#             docs = generation._retrieve(query=question)  # retrieve + rerank (+ threshold)
+#             context_str = generation._build_context(docs)
+#             chunks = [_chunk_text(d) for d in docs]  # list[str] for RAGAS
 
-            if docs:
-                answer = generation.llm.generate(
-                    question=question,
-                    context=generation._build_context(docs),
-                )
-            else:
-                answer = NO_ANSWER
+#             if docs:
+#                 answer = generation.llm.generate(
+#                     question=question,
+#                     context=context_str,
+#                 )
+#             else:
+#                 answer = NO_ANSWER
 
-            rows.append({
-                "user_input": question,
-                "response": answer,
-                "retrieved_contexts": context_str,  # the exact chunks the LLM saw
-                "reference": item["ground_truth_answer"],
-            })
+#             rows.append({
+#                 "user_input": question,
+#                 "response": answer,
+#                 "retrieved_contexts": chunks,  # the exact chunks the LLM saw
+#                 "reference": item["ground_truth_answer"],
+#             })
 
-        return rows
-        
-    # ------------------------------------------------------------------
-    # Scoring
-    # ------------------------------------------------------------------
-    @staticmethod
-    def _retry_delay(message, attempt):
-        """Read Groq's 'try again in 20.7s' / '1m5.2s' hint, else back off."""
+#         return rows
 
-        match = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", message)
-        if match:
-            minutes = int(match.group(1) or 0)
-            seconds = float(match.group(2))
-            return minutes * 60 + seconds + 1.0
+#     # ------------------------------------------------------------------
+#     # Scoring
+#     # ------------------------------------------------------------------
+#     def evaluate_rag(self, test_data, generation):
 
-        return min(60.0, 5.0 * 2 ** (attempt - 1))
+#         rows = self.prepare_rows(test_data, generation)
+#         dataset = EvaluationDataset.from_list(rows)
 
-    async def _safe_score(
-        self, name, semaphore, ascore_fn, max_attempts=6, **kwargs
-    ):
-        """Run one metric, waiting and retrying on 429 rate limits.
+#         result = evaluate(
+#             dataset=dataset,
+#             metrics=self.metrics,
+#             llm=self.evaluator_llm,
+#             embeddings=self.embeddings,
+#             run_config=self.run_config,
+#             raise_exceptions=False,  # failed jobs become NaN instead of crashing
+#             show_progress=True,
+#         )
 
-        Returns NaN (instead of crashing the whole run) if it still fails.
-        """
+#         df = result.to_pandas()
 
-        for attempt in range(1, max_attempts + 1):
-            wait = None
+#         # Keep the CSV readable
+#         df["retrieved_contexts"] = df["retrieved_contexts"].apply(
+#             lambda c: json.dumps(list(c), ensure_ascii=False)
+#         )
 
-            async with semaphore:
-                try:
-                    result = await ascore_fn(**kwargs)
-                    return float(result.value)
-                except Exception as e:
-                    message = str(e)
-                    rate_limited = (
-                        "429" in message
-                        or "rate_limit" in message.lower()
-                    )
-
-                    if rate_limited and attempt < max_attempts:
-                        wait = self._retry_delay(message, attempt)
-                    else:
-                        print(f"\n[{name}] failed: {type(e).__name__}: {e}")
-                        return float("nan")
-
-            # Sleep *outside* the semaphore so other metrics can proceed
-            print(
-                f"\n[{name}] rate limited, retrying in {wait:.0f}s "
-                f"(attempt {attempt}/{max_attempts})"
-            )
-            await asyncio.sleep(wait)
-
-        return float("nan")
-
-    async def _score_row(self, row, semaphore):
-
-        faith, relevancy, precision, recall = await asyncio.gather(
-            self._safe_score(
-                "faithfulness", semaphore,
-                self.faithfulness.ascore,
-                user_input=row["user_input"],
-                response=row["response"],
-                retrieved_contexts=row["retrieved_contexts"],
-            ),
-            self._safe_score(
-                "answer_relevancy", semaphore,
-                self.answer_relevancy.ascore,
-                user_input=row["user_input"],
-                response=row["response"],
-            ),
-            self._safe_score(
-                "context_precision", semaphore,
-                self.context_precision.ascore,
-                user_input=row["user_input"],
-                reference=row["reference"],
-                retrieved_contexts=row["retrieved_contexts"],
-            ),
-            self._safe_score(
-                "context_recall", semaphore,
-                self.context_recall.ascore,
-                user_input=row["user_input"],
-                retrieved_contexts=row["retrieved_contexts"],
-                reference=row["reference"],
-            ),
-        )
-
-        return {
-            "faithfulness": faith,
-            "answer_relevancy": relevancy,
-            "context_precision": precision,
-            "context_recall": recall,
-        }
-
-    async def _evaluate_async(self, rows):
-
-        semaphore = asyncio.Semaphore(self.max_concurrency)
-
-        tasks = [self._score_row(row, semaphore) for row in rows]
-
-        return await tqdm_asyncio.gather(
-            *tasks,
-            desc="Scoring with RAGAS",
-            unit="question",
-            colour="blue",
-        )
-
-    def evaluate_rag(self, test_data, generation):
-
-        rows = self.prepare_rows(test_data, generation)
-        scores = asyncio.run(self._evaluate_async(rows))
-
-        records = []
-        for row, score in zip(rows, scores):
-            records.append({
-                "question": row["user_input"],
-                "answer": row["response"],
-                "contexts": row["retrieved_contexts"],
-                "reference": row["reference"],
-                **score,
-            })
-
-        return pd.DataFrame(records)
+#         return df
 
 
 def main():
@@ -261,22 +184,24 @@ def main():
 
     print(f"Total evaluation questions: {len(test_data)}")
 
-    # Evaluate
-    df = evaluator.evaluate_rag(test_data, generation)
+#     # Evaluate
+#     df = evaluator.evaluate_rag(test_data, generation)
 
-    # Save results
-    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
-    df.to_csv(args.output, index=False)
+#     # Save results
+#     os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+#     df.to_csv(args.output, index=False)
 
-    print("\nEvaluation completed!")
-    print("\nAverage scores (NaN failures are ignored):")
-    print(df[METRIC_NAMES].mean(numeric_only=True).round(4).to_string())
+#     metric_cols = [c for c in df.columns if c not in INPUT_COLS]
 
-    failed = int(df[METRIC_NAMES].isna().sum().sum())
-    if failed:
-        print(f"\nWarning: {failed} metric score(s) failed and are NaN in the CSV.")
+#     print("\nEvaluation completed!")
+#     print("\nAverage scores (NaN failures are ignored):")
+#     print(df[metric_cols].mean(numeric_only=True).round(4).to_string())
 
-    print(f"\nResults saved to: {args.output}")
+#     failed = int(df[metric_cols].isna().sum().sum())
+#     if failed:
+#         print(f"\nWarning: {failed} metric score(s) failed and are NaN in the CSV.")
+
+#     print(f"\nResults saved to: {args.output}")
 
 
 if __name__ == "__main__":
