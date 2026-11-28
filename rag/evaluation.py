@@ -6,14 +6,10 @@ import pandas as pd
 from decouple import config
 from tqdm import tqdm
 from openai import AsyncOpenAI
-
-# from langchain_openai import ChatOpenAI
 from langchain_huggingface import HuggingFaceEmbeddings
 
 from ragas.llms import llm_factory
 from ragas import evaluate, EvaluationDataset, RunConfig
-# from ragas.llms import LangchainLLMWrapper
-# from ragas.embeddings import LangchainEmbeddingsWrapper
 from ragas.metrics import (
     Faithfulness,
     ResponseRelevancy,
@@ -25,8 +21,8 @@ from common import Config
 from generation import GenerationPipeline, NO_ANSWER
 
 
-# # Columns that come from the dataset (everything else is a metric column)
-# INPUT_COLS = {"user_input", "response", "retrieved_contexts", "reference"}
+# Columns that come from the dataset (everything else is a metric column)
+INPUT_COLS = {"user_input", "response", "retrieved_contexts", "reference"}
 
 class RAGASEvaluator:
 
@@ -70,9 +66,6 @@ class RAGASEvaluator:
             max_wait=60,
         )
 
-#     # ------------------------------------------------------------------
-#     # Data
-#     # ------------------------------------------------------------------
     def load_dataset(self, dataset_path):
 
         with open(dataset_path, "r", encoding="utf-8") as f:
@@ -110,9 +103,6 @@ class RAGASEvaluator:
 
         return rows
 
-#     # ------------------------------------------------------------------
-#     # Scoring
-#     # ------------------------------------------------------------------
     def evaluate_rag(self, test_data, generation):
 
         rows = self.prepare_rows(test_data, generation)
@@ -175,15 +165,15 @@ def main():
     os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
     df.to_csv(args.output, index=False)
 
-#     metric_cols = [c for c in df.columns if c not in INPUT_COLS]
+    metric_cols = [c for c in df.columns if c not in INPUT_COLS]
 
     print("\nEvaluation completed!")
-#     print("\nAverage scores (NaN failures are ignored):")
-#     print(df[metric_cols].mean(numeric_only=True).round(4).to_string())
+    print("\nAverage scores (NaN failures are ignored):")
+    print(df[metric_cols].mean(numeric_only=True).round(4).to_string())
 
-#     failed = int(df[metric_cols].isna().sum().sum())
-#     if failed:
-#         print(f"\nWarning: {failed} metric score(s) failed and are NaN in the CSV.")
+    failed = int(df[metric_cols].isna().sum().sum())
+    if failed:
+        print(f"\nWarning: {failed} metric score(s) failed and are NaN in the CSV.")
 
     print(f"\nResults saved to: {args.output}")
 
