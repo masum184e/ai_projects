@@ -1,8 +1,8 @@
-# import os
+import os
 import json
 import argparse
 
-# import pandas as pd
+import pandas as pd
 from decouple import config
 from tqdm import tqdm
 from openai import AsyncOpenAI
@@ -83,8 +83,7 @@ class RAGASEvaluator:
     def prepare_rows(self, test_data, generation):
         rows = []
 
-        for item in tqdm(test_data, desc="Generating RAG Answers",
-                         unit="question", colour="green"):
+        for item in tqdm(test_data, desc="Generating RAG Answers", unit="question", colour="green"):
             question = item["question"]
 
             docs = generation._retrieve(query=question)
@@ -127,16 +126,15 @@ class RAGASEvaluator:
             raise_exceptions=False,  # failed jobs become NaN instead of crashing
             show_progress=True,
         )
-        print(result)
 
-#         df = result.to_pandas()
+        df = result.to_pandas()
 
-#         # Keep the CSV readable
-#         df["retrieved_contexts"] = df["retrieved_contexts"].apply(
-#             lambda c: json.dumps(list(c), ensure_ascii=False)
-#         )
+        # Keep the CSV readable
+        df["retrieved_contexts"] = df["retrieved_contexts"].apply(
+            lambda c: json.dumps(list(c), ensure_ascii=False)
+        )
 
-#         return df
+        return df
 
 
 def main():
@@ -173,13 +171,13 @@ def main():
     # Evaluate
     df = evaluator.evaluate_rag(test_data, generation)
 
-#     # Save results
-#     os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
-#     df.to_csv(args.output, index=False)
+    # Save results
+    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+    df.to_csv(args.output, index=False)
 
 #     metric_cols = [c for c in df.columns if c not in INPUT_COLS]
 
-#     print("\nEvaluation completed!")
+    print("\nEvaluation completed!")
 #     print("\nAverage scores (NaN failures are ignored):")
 #     print(df[metric_cols].mean(numeric_only=True).round(4).to_string())
 
@@ -187,7 +185,7 @@ def main():
 #     if failed:
 #         print(f"\nWarning: {failed} metric score(s) failed and are NaN in the CSV.")
 
-#     print(f"\nResults saved to: {args.output}")
+    print(f"\nResults saved to: {args.output}")
 
 
 if __name__ == "__main__":
