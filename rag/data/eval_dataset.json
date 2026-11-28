@@ -1,0 +1,15 @@
+{
+  "dataset": "rag_eval",
+  "version": "1.0",
+  "count": 2,
+  "items": [
+    {
+      "question": "What is the minimum GPA required to qualify for the BSSE degree?",
+      "ground_truth_answer": "A Grade Point Average of 2.5 or above."
+    },
+    {
+      "question": "List all the requirements a student must meet to qualify for the BSSE degree.",
+      "ground_truth_answer": "Complete minimum 144 credits including an internship; minimum grade C+ in the Comprehensive Examination; pass every course individually with at least D; GPA of 2.5 or above."
+    }
+  ]
+}
