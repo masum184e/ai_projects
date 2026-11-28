@@ -1,4 +1,4 @@
-# import os
+import os
 import json
 import uuid
 import argparse
@@ -20,7 +20,7 @@ from react_agent import ReactAgent
 
 
 # # Fields RAGAS needs for a multi-turn sample (everything else is a metric column)
-# RAGAS_FIELDS = ("user_input", "reference", "reference_tool_calls")
+RAGAS_FIELDS = ("user_input", "reference", "reference_tool_calls")
 # INPUT_COLS = set(RAGAS_FIELDS)
 
 
@@ -120,6 +120,21 @@ class AgentEvaluator:
     def evaluate_agent(self, test_data, agent):
 
         rows = self.prepare_rows(test_data, agent)
+        dataset = EvaluationDataset.from_list(
+            [{k: r[k] for k in RAGAS_FIELDS} for r in rows]
+        )
+        result = evaluate(
+            dataset=dataset,
+            metrics=self.metrics,
+            llm=self.evaluator_llm,
+            run_config=self.run_config,
+            raise_exceptions=False,  # failed jobs become NaN instead of crashing
+            show_progress=True,
+        )
+
+        df = result.to_pandas()
+
+        return df
 
 #         # Goal accuracy: every case
 #         goal = self.score(rows, self.goal_metric)
@@ -174,9 +189,9 @@ def main():
     # Evaluate
     df = evaluator.evaluate_agent(test_data, agent)
 
-#     # Save results
-#     os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
-#     df.to_csv(args.output, index=False)
+    # Save results
+    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+    df.to_csv(args.output, index=False)
 
 #     metric_cols = ["agent_goal_accuracy", "tool_call_accuracy"]
 
@@ -192,7 +207,7 @@ def main():
 #     if failed:
 #         print(f"\nWarning: {failed} metric score(s) failed and are NaN in the CSV.")
 
-#     print(f"\nResults saved to: {args.output}")
+    print(f"\nResults saved to: {args.output}")
 
 
 if __name__ == "__main__":
