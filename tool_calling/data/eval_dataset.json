@@ -1,0 +1,71 @@
+{
+  "dataset": "agent_eval",
+  "version": "1.0",
+  "items": [
+    {
+      "id": "single_math",
+      "user_input": "Calculate 10 + 20.",
+      "reference_tool_calls": [
+        { "name": "add_numbers", "args": { "a": 10, "b": 20 } }
+      ],
+      "reference": "The agent used the add tool and told the user that 10 + 20 equals 30.",
+      "expected_keywords": ["30"]
+    },
+    {
+      "id": "single_weather",
+      "user_input": "What's the weather in Dhaka?",
+      "reference_tool_calls": [
+        { "name": "get_weather", "args": { "city": "Dhaka" } }
+      ],
+      "reference": "The agent fetched the weather for Dhaka and reported the conditions to the user.",
+      "expected_keywords": ["Dhaka"]
+    },
+    {
+      "id": "single_user_lookup",
+      "user_input": "Get information about user 101.",
+      "reference_tool_calls": [
+        { "name": "get_user_info", "args": { "user_id": 101 } }
+      ],
+      "reference": "The agent looked up user 101 and summarised the returned profile information.",
+      "expected_keywords": ["101"]
+    },
+    {
+      "id": "no_tool_needed",
+      "user_input": "Who is Elon Musk?",
+      "reference_tool_calls": [],
+      "reference": "The agent answered from its own knowledge that Elon Musk is a businessman known for Tesla and SpaceX, without calling any tool.",
+      "expected_keywords": ["Tesla", "SpaceX"]
+    },
+    {
+      "id": "dependent_math",
+      "user_input": "Calculate 10 + 20, then add 10 more to that sum.",
+      "reference_tool_calls": [
+        { "name": "add_numbers", "args": { "a": 10, "b": 20 } },
+        { "name": "add_numbers", "args": { "a": 30, "b": 10 } }
+      ],
+      "reference": "The agent first computed 10 + 20 = 30, then added 10 to get 40, and reported 40 as the final result.",
+      "expected_keywords": ["40"]
+    },
+    {
+      "id": "multi_tool_full",
+      "user_input": "Who is Elon Musk? Calculate 10 + 20. Get the weather in Dhaka. Get information about user 101. Add 10 more with the previous sum.",
+      "reference_tool_calls": [
+        { "name": "add_numbers", "args": { "a": 10, "b": 20 } },
+        { "name": "get_weather", "args": { "city": "Dhaka" } },
+        { "name": "get_user_info", "args": { "user_id": 101 } },
+        { "name": "add_numbers", "args": { "a": 30, "b": 10 } }
+      ],
+      "reference": "The agent described Elon Musk, computed 10 + 20 = 30, reported the weather in Dhaka, summarised user 101, and then added 10 to the previous sum for 40.",
+      "expected_keywords": ["30", "40", "Dhaka", "101"]
+    },
+    {
+      "id": "unknown_user_error_handling",
+      "user_input": "Get information about user 999999.",
+      "reference_tool_calls": [
+        { "name": "get_user_info", "args": { "user_id": 999999 } }
+      ],
+      "reference": "The agent tried to look up user 999999 and clearly told the user if the user was not found or the lookup failed, without inventing details.",
+      "expected_keywords": []
+    }
+  ]
+}
