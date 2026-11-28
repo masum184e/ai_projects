@@ -21,7 +21,7 @@ from react_agent import ReactAgent
 
 # # Fields RAGAS needs for a multi-turn sample (everything else is a metric column)
 RAGAS_FIELDS = ("user_input", "reference", "reference_tool_calls")
-# INPUT_COLS = set(RAGAS_FIELDS)
+INPUT_COLS = set(RAGAS_FIELDS)
 
 
 class AgentEvaluator:
@@ -92,30 +92,11 @@ class AgentEvaluator:
                 # kept for the CSV only
                 "id": item["id"],
                 "question": item["user_input"],
-                "answer": answer,
                 "tools_called": tools_called,
+                "answer": answer,
             })
 
         return rows
-
-#     def score(self, rows, metric):
-#         dataset = EvaluationDataset.from_list(
-#             [{k: r[k] for k in RAGAS_FIELDS} for r in rows]
-#         )
-
-#         result = evaluate(
-#             dataset=dataset,
-#             metrics=[metric],
-#             llm=self.evaluator_llm,
-#             run_config=self.run_config,
-#             raise_exceptions=False,  # failed jobs become NaN instead of crashing
-#             show_progress=True,
-#         )
-
-#         scores = result.to_pandas()
-#         metric_col = [c for c in scores.columns if c not in INPUT_COLS][0]
-
-#         return scores[metric_col].tolist()
 
     def evaluate_agent(self, test_data, agent):
 
@@ -135,31 +116,6 @@ class AgentEvaluator:
         df = result.to_pandas()
 
         return df
-
-#         # Goal accuracy: every case
-#         goal = self.score(rows, self.goal_metric)
-
-#         # Tool call accuracy: only cases that expect at least one tool call
-#         tool = [float("nan")] * len(rows)
-#         tool_idx = [i for i, r in enumerate(rows) if r["reference_tool_calls"]]
-#         if tool_idx:
-#             tool_scores = self.score([rows[i] for i in tool_idx], self.tool_metric)
-#             for i, s in zip(tool_idx, tool_scores):
-#                 tool[i] = s
-
-#         return pd.DataFrame({
-#             "id": [r["id"] for r in rows],
-#             "question": [r["question"] for r in rows],
-#             "answer": [r["answer"] for r in rows],
-#             "tools_called": [json.dumps(r["tools_called"]) for r in rows],
-#             "expected_tools": [
-#                 json.dumps([t["name"] for t in r["reference_tool_calls"]])
-#                 for r in rows
-#             ],
-#             "agent_goal_accuracy": goal,
-#             "tool_call_accuracy": tool,
-#         })
-
 
 def main():
 
@@ -193,22 +149,18 @@ def main():
     os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
     df.to_csv(args.output, index=False)
 
-#     metric_cols = ["agent_goal_accuracy", "tool_call_accuracy"]
+    metric_cols = [c for c in df.columns if c not in INPUT_COLS]
 
-#     print("\nEvaluation completed!")
-#     print("\nAverage scores (NaN failures are ignored):")
-#     print(df[metric_cols].mean(numeric_only=True).round(4).to_string())
+    print("\nEvaluation completed!")
+    print("\nAverage scores (NaN failures are ignored):")
+    print(df[metric_cols].mean(numeric_only=True).round(4).to_string())
 
-#     # Tool accuracy is expected to be NaN for cases that need no tool
-#     needs_tool = df["expected_tools"] != "[]"
-#     failed = int(df["agent_goal_accuracy"].isna().sum()) + int(
-#         df.loc[needs_tool, "tool_call_accuracy"].isna().sum()
-#     )
-#     if failed:
-#         print(f"\nWarning: {failed} metric score(s) failed and are NaN in the CSV.")
+    failed = int(df[metric_cols].isna().sum().sum())
+    if failed:
+        print(f"\nWarning: {failed} metric score(s) failed and are NaN in the CSV.")
 
     print(f"\nResults saved to: {args.output}")
-
+    
 
 if __name__ == "__main__":
     main()
