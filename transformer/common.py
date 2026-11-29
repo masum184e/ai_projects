@@ -18,7 +18,7 @@ import os
 import random
 # import sys
 
-# import numpy as np
+import numpy as np
 import sentencepiece as spm
 import torch
 # import torch.nn as nn
@@ -195,14 +195,14 @@ class Tokenizer:
         return self.sp.decode([i for i in ids if i > UNK])
 
 
-# def save_split(path, src_seqs, tgt_seqs):
-#     def flat(seqs):
-#         lens = np.array([len(s) for s in seqs], dtype=np.int64)
-#         off = np.concatenate([[0], np.cumsum(lens)])
-#         return np.fromiter((t for s in seqs for t in s), dtype=np.int32, count=int(off[-1])), off
-#     sf, so = flat(src_seqs)
-#     tf, to = flat(tgt_seqs)
-#     np.savez(path, src=sf, src_off=so, tgt=tf, tgt_off=to)
+def save_split(path, src_seqs, tgt_seqs):
+    def flat(seqs):
+        lens = np.array([len(s) for s in seqs], dtype=np.int64)
+        off = np.concatenate([[0], np.cumsum(lens)])
+        return np.fromiter((t for s in seqs for t in s), dtype=np.int32, count=int(off[-1])), off
+    sf, so = flat(src_seqs)
+    tf, to = flat(tgt_seqs)
+    np.savez(path, src=sf, src_off=so, tgt=tf, tgt_off=to)
 
 
 # def load_split(path):
@@ -323,19 +323,51 @@ def build_data(csv_path, out_dir, src_col, tgt_col, vocab_size, valid_size, test
     for i in range(0,20):
         print(f"ID: {i:4d} | Token: {tok.sp.id_to_piece(i)}")
     print("================================")
+    
+    dataset_stats = {}
+    # Process each dataset separately:
+    # sp = dataset name ('train', 'valid', or 'test')
+    # pairs = list of (source_sentence, target_sentence) pairs
+    for sp, pairs in sets.items():
+        src_ids, tgt_ids = [], []
 
-#     for sp, pairs in sets.items():
-#         src_ids, tgt_ids = [], []
-#         for i in range(0, len(pairs), 100_000):
-#             chunk = pairs[i:i + 100_000]
-#             src_ids += tok.sp.encode([p[0] for p in chunk])
-#             tgt_ids += tok.sp.encode([p[1] for p in chunk])
-#         save_split(os.path.join(out_dir, f"{sp}.npz"), src_ids, tgt_ids)
-#     with open(os.path.join(out_dir, "test.csv"), "w", encoding="utf-8", newline="") as f:
-#         w = csv.writer(f)
-#         w.writerow([src_col, tgt_col])
-#         w.writerows(sets["test"])
-#     return tok
+        for i in range(0, len(pairs), 100_000):
+        # Process the dataset in chunks of 100,000 sentence pairs.
+        # Chunking helps manage memory when working with large datasets.
+            chunk = pairs[i:i + 100_000]
+            src_ids += tok.sp.encode([p[0] for p in chunk])     # "Hello world" -> [125, 456]
+            tgt_ids += tok.sp.encode([p[1] for p in chunk])     # "Hallo Welt" -> [321, 654]
+        save_path = os.path.join(out_dir, f"{sp}.npz")
+        save_split(save_path, src_ids, tgt_ids)
+
+        total_src_tokens = sum(len(s) for s in src_ids)
+        total_tgt_tokens = sum(len(s) for s in tgt_ids)
+
+        dataset_stats[sp] = {
+            "pairs": len(pairs),
+            "src_tokens": total_src_tokens,
+            "tgt_tokens": total_tgt_tokens,
+            "src_avg": total_src_tokens / max(len(src_ids), 1),
+            "tgt_avg": total_tgt_tokens / max(len(tgt_ids), 1),
+            "file": save_path
+        }
+        print(f"Sentence pairs       : {len(pairs):,}")
+        print(f"Source tokens        : {total_src_tokens:,}")
+        print(f"Target tokens        : {total_tgt_tokens:,}")
+        print(f"Avg source length    : {dataset_stats[sp]['src_avg']:.2f}")
+        print(f"Avg target length    : {dataset_stats[sp]['tgt_avg']:.2f}")
+        print(f"Saved file           : {save_path}")
+        print("--------------------------------")
+
+    # Create a separate test.csv file containing the original source and target sentences.
+    test_data_path = os.path.join(out_dir, "test.csv")
+    with open(test_data_path, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow([src_col, tgt_col])
+        w.writerows(sets["test"])
+    print(f"Test data exported at: {test_data_path}")
+    print("================================")
+    return tok
 
 
 # # ============================================================== checkpoints
