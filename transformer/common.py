@@ -15,16 +15,16 @@ import csv
 # import glob
 # import math
 import os
-# import random
+import random
 # import sys
 
 # import numpy as np
-# import sentencepiece as spm
+import sentencepiece as spm
 import torch
 # import torch.nn as nn
 # import torch.nn.functional as F
 
-# PAD, BOS, EOS, UNK = 0, 1, 2, 3  # must match the ids used when training SentencePiece
+PAD, BOS, EOS, UNK = 0, 1, 2, 3  # must match the ids used when training SentencePiece
 
 
 def get_device():
@@ -265,16 +265,16 @@ def read_csv(path, src_col, tgt_col):
     return rows
 
 
-# def split_rows(rows, valid_size, test_size, seed):
-#     """Use the CSV's 'split' column if every row has one, otherwise split randomly."""
-#     if all(r[2] in ("train", "valid", "test") for r in rows):
-#         return {sp: [r[:2] for r in rows if r[2] == sp] for sp in ("train", "valid", "test")}
-#     rows = [r[:2] for r in rows]
-#     random.Random(seed).shuffle(rows)
-#     if valid_size + test_size >= len(rows):
-#         raise SystemExit(f"only {len(rows)} rows; need more than valid+test = {valid_size + test_size}")
-#     return {"valid": rows[:valid_size], "test": rows[valid_size:valid_size + test_size],
-#             "train": rows[valid_size + test_size:]}
+def split_rows(rows, valid_size, test_size, seed):
+    """Use the CSV's 'split' column if every row has one, otherwise split randomly."""
+    if all(r[2] in ("train", "valid", "test") for r in rows):
+        return {sp: [r[:2] for r in rows if r[2] == sp] for sp in ("train", "valid", "test")}
+    rows = [r[:2] for r in rows]
+    random.Random(seed).shuffle(rows)
+    if valid_size + test_size >= len(rows):
+        raise SystemExit(f"only {len(rows)} rows; need more than valid+test = {valid_size + test_size}")
+    return {"valid": rows[:valid_size], "test": rows[valid_size:valid_size + test_size],
+            "train": rows[valid_size + test_size:]}
 
 
 def build_data(csv_path, out_dir, src_col, tgt_col, vocab_size, valid_size, test_size,
@@ -300,21 +300,29 @@ def build_data(csv_path, out_dir, src_col, tgt_col, vocab_size, valid_size, test
         print(f"Extra column: {extra}")
         print("================================")
 
-#     sets = split_rows(rows, valid_size, test_size, seed)
-#     print(f"{len(rows):,} pairs -> train {len(sets['train']):,} / valid {len(sets['valid']):,} "
-#           f"/ test {len(sets['test']):,}")
+    sets = split_rows(rows, valid_size, test_size, seed)
+    print(f"{len(rows):,} pairs -> train {len(sets['train']):,} / valid {len(sets['valid']):,} "
+          f"/ test {len(sets['test']):,}")
+    print("================================")
 
-#     tmp = os.path.join(out_dir, "bpe_train.txt")
-#     with open(tmp, "w", encoding="utf-8") as f:
-#         for s, t in sets["train"]:
-#             f.write(s + "\n" + t + "\n")
-#     spm.SentencePieceTrainer.train(
-#         input=tmp, model_prefix=prefix, vocab_size=vocab_size, model_type="bpe",
-#         character_coverage=1.0, input_sentence_size=bpe_sample, shuffle_input_sentence=True,
-#         hard_vocab_limit=False, pad_id=PAD, bos_id=BOS, eos_id=EOS, unk_id=UNK, minloglevel=2)
-#     os.remove(tmp)
-#     tok = Tokenizer(path=prefix + ".model")
-#     print(f"shared BPE vocabulary size: {len(tok)}")
+    tmp = os.path.join(out_dir, "bpe_train.txt")
+    with open(tmp, "w", encoding="utf-8") as f:
+        for s, t in sets["train"]:
+            f.write(s + "\n" + t + "\n")
+    spm.SentencePieceTrainer.train(
+        input=tmp, model_prefix=prefix, vocab_size=vocab_size, model_type="bpe",
+        character_coverage=1.0, input_sentence_size=bpe_sample, shuffle_input_sentence=True,
+        hard_vocab_limit=False, pad_id=PAD, bos_id=BOS, eos_id=EOS, unk_id=UNK, minloglevel=2)
+    print("================================")
+    os.remove(tmp)
+    tok = Tokenizer(path=prefix + ".model")
+    print(f"BPE model: {prefix}")
+    print(f"BPE vocabulary size: {len(tok)}")
+    sample = 0
+    print(f"BPE vocabulary sample:")
+    for i in range(0,20):
+        print(f"ID: {i:4d} | Token: {tok.sp.id_to_piece(i)}")
+    print("================================")
 
 #     for sp, pairs in sets.items():
 #         src_ids, tgt_ids = [], []
