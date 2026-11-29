@@ -93,8 +93,8 @@ def main():
     os.makedirs(args.out_dir, exist_ok=True)
 
     data_dir = os.path.join(args.out_dir, "data")
-#     tok = build_data(args.data, data_dir, args.src_col, args.tgt_col, args.vocab_size,
-#                      args.valid_size, args.test_size, args.seed, args.bpe_sample, args.rebuild_data)
+    tok = build_data(args.data, data_dir, args.src_col, args.tgt_col, args.vocab_size,
+                     args.valid_size, args.test_size, args.seed, args.bpe_sample, args.rebuild_data)
 #     tr_src, tr_tgt = load_split(os.path.join(data_dir, "train.npz"))
 #     va_src, va_tgt = load_split(os.path.join(data_dir, "valid.npz"))
 

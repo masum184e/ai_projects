@@ -11,10 +11,10 @@
 #   * beam search (beam 4, length penalty alpha 0.6, max length = input + 50)
 #   * averaging of the last N checkpoints
 # """
-# import csv
+import csv
 # import glob
 # import math
-# import os
+import os
 # import random
 # import sys
 
@@ -245,24 +245,24 @@ class Tokenizer:
 #     return pad(S), pad(Ti), pad(To)
 
 
-# # ============================================== one CSV  ->  split + BPE + cache
+# ============================================== one CSV  ->  split + BPE + cache
 # csv.field_size_limit(sys.maxsize)
 
 
-# def read_csv(path, src_col, tgt_col):
-#     """Read ONE csv file (header row required). Returns a list of (src, tgt, split) where
-#     split is the value of an optional 'split' column (train/valid/test) or None."""
-#     rows = []
-#     with open(path, encoding="utf-8", newline="") as f:
-#         reader = csv.DictReader(f)
-#         for col in (src_col, tgt_col):
-#             if col not in (reader.fieldnames or []):
-#                 raise SystemExit(f"{path}: column '{col}' not found; columns are {reader.fieldnames}")
-#         for r in reader:
-#             s, t = " ".join((r[src_col] or "").split()), " ".join((r[tgt_col] or "").split())
-#             if s and t:
-#                 rows.append((s, t, (r.get("split") or "").strip().lower() or None))
-#     return rows
+def read_csv(path, src_col, tgt_col):
+    """Read ONE csv file (header row required). Returns a list of (src, tgt, split) where
+    split is the value of an optional 'split' column (train/valid/test) or None."""
+    rows = []
+    with open(path, encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        for col in (src_col, tgt_col):
+            if col not in (reader.fieldnames or []):
+                raise SystemExit(f"{path}: column '{col}' not found; columns are {reader.fieldnames}")
+        for r in reader:
+            s, t = " ".join((r[src_col] or "").split()), " ".join((r[tgt_col] or "").split())
+            if s and t:
+                rows.append((s, t, (r.get("split") or "").strip().lower() or None))
+    return rows
 
 
 # def split_rows(rows, valid_size, test_size, seed):
@@ -282,14 +282,24 @@ def build_data(csv_path, out_dir, src_col, tgt_col, vocab_size, valid_size, test
     """One CSV -> train/valid/test split -> ONE shared BPE vocabulary (learned on the training
     part only) -> encoded .npz files cached in out_dir. Also writes out_dir/test.csv for infer.py."""
     prefix = os.path.join(out_dir, "spm")
-#     done = all(os.path.exists(os.path.join(out_dir, f)) for f in
-#                ["spm.model", "train.npz", "valid.npz", "test.npz"])
-#     if done and not rebuild:
-#         print(f"re-using prepared data in {out_dir} (use --rebuild-data to redo)")
-#         return Tokenizer(path=prefix + ".model")
+    done = all(os.path.exists(os.path.join(out_dir, f)) for f in
+               ["spm.model", "train.npz", "valid.npz", "test.npz"])
+    if done and not rebuild:
+        print(f"re-using prepared data in {out_dir} (use --rebuild-data to redo)")
+        return Tokenizer(path=prefix + ".model")
 
-#     os.makedirs(out_dir, exist_ok=True)
-#     rows = read_csv(csv_path, src_col, tgt_col)
+    os.makedirs(out_dir, exist_ok=True)
+    rows = read_csv(csv_path, src_col, tgt_col)
+
+    print("================================")
+    print(f"Total data loaded: {len(rows):,}")
+    if rows:
+        source, target, extra = rows[0]
+        print(f"Source (English): {source}")
+        print(f"Target (German): {target}")
+        print(f"Extra column: {extra}")
+        print("================================")
+
 #     sets = split_rows(rows, valid_size, test_size, seed)
 #     print(f"{len(rows):,} pairs -> train {len(sets['train']):,} / valid {len(sets['valid']):,} "
 #           f"/ test {len(sets['test']):,}")
