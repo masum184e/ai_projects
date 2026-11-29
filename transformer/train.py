@@ -27,7 +27,7 @@ import random
 import torch
 # import torch.nn.functional as F
 
-from common import build_data, get_device
+from common import build_data, get_device, Transformer
 # from common import (PAD, Transformer, average_checkpoints, build_data, collate, get_device,
                     # list_step_ckpts, load_split, make_batches, noam_factor, save_ckpt)
 
@@ -98,9 +98,9 @@ def main():
 #     tr_src, tr_tgt = load_split(os.path.join(data_dir, "train.npz"))
 #     va_src, va_tgt = load_split(os.path.join(data_dir, "valid.npz"))
 
-#     cfg = dict(vocab=len(tok), d_model=args.d_model, n_heads=args.heads,
-#                n_layers=args.layers, d_ff=args.d_ff, dropout=args.dropout)
-#     model = Transformer(**cfg).to(device)
+    cfg = dict(vocab=len(tok), d_model=args.d_model, n_heads=args.heads,
+               n_layers=args.layers, d_ff=args.d_ff, dropout=args.dropout)
+    model = Transformer(**cfg).to(device)
 #     opt = torch.optim.Adam(model.parameters(), lr=1.0, betas=(0.9, 0.98), eps=1e-9)
 #     print(f"device={device}  vocab={len(tok)}  params={sum(p.numel() for p in model.parameters()):,}  "
 #           f"train pairs={len(tr_src):,}")

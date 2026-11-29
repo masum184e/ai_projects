@@ -13,7 +13,7 @@
 # """
 import csv
 # import glob
-# import math
+import math
 import os
 import random
 # import sys
@@ -21,7 +21,7 @@ import random
 import numpy as np
 import sentencepiece as spm
 import torch
-# import torch.nn as nn
+import torch.nn as nn
 # import torch.nn.functional as F
 
 PAD, BOS, EOS, UNK = 0, 1, 2, 3  # must match the ids used when training SentencePiece
@@ -85,21 +85,21 @@ def get_device():
 #         return self.n3(x + self.drop(self.ff(x)))
 
 
-# class Transformer(nn.Module):
-#     def __init__(self, vocab, d_model=512, n_heads=8, n_layers=6, d_ff=2048,
-#                  dropout=0.1, max_len=1024):
-#         super().__init__()
-#         self.d_model = d_model
-#         self.emb = nn.Embedding(vocab, d_model, padding_idx=PAD)  # shared: src, tgt, softmax
-#         self.drop = nn.Dropout(dropout)
+class Transformer(nn.Module):
+    def __init__(self, vocab, d_model=512, n_heads=8, n_layers=6, d_ff=2048,
+                 dropout=0.1, max_len=1024):
+        super().__init__()
+        self.d_model = d_model
+        self.emb = nn.Embedding(vocab, d_model, padding_idx=PAD)  # shared: src, tgt, softmax
+        self.drop = nn.Dropout(dropout)
 #         self.enc = nn.ModuleList([EncoderLayer(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)])
 #         self.dec = nn.ModuleList([DecoderLayer(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)])
 
-#         pe = torch.zeros(max_len, d_model)
-#         pos = torch.arange(max_len).unsqueeze(1)
-#         div = torch.exp(torch.arange(0, d_model, 2) * (-math.log(10000.0) / d_model))
-#         pe[:, 0::2], pe[:, 1::2] = torch.sin(pos * div), torch.cos(pos * div)
-#         self.register_buffer("pe", pe.unsqueeze(0), persistent=False)
+        pe = torch.zeros(max_len, d_model)
+        pos = torch.arange(max_len).unsqueeze(1)
+        div = torch.exp(torch.arange(0, d_model, 2) * (-math.log(10000.0) / d_model))
+        pe[:, 0::2], pe[:, 1::2] = torch.sin(pos * div), torch.cos(pos * div)
+        self.register_buffer("pe", pe.unsqueeze(0), persistent=False)
 
 #         for m in self.modules():
 #             if isinstance(m, nn.Linear):
