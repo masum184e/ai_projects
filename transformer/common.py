@@ -30,6 +30,39 @@ PAD, BOS, EOS, UNK = 0, 1, 2, 3  # must match the ids used when training Sentenc
 def get_device():
     return "cuda" if torch.cuda.is_available() else "cpu"
 
+class SinusoidalPositionalEmbedding(nn.Module):
+
+    def __init__(self, d_model, max_len):
+        super().__init__()
+
+        pe = torch.zeros(max_len, d_model)
+
+        position = torch.arange(
+            max_len,
+            dtype=torch.float
+        ).unsqueeze(1)
+
+        div_term = torch.exp(
+            torch.arange(0, d_model, 2).float()
+            * (-math.log(10000.0) / d_model)
+        )
+
+        pe[:, 0::2] = torch.sin(position * div_term)
+
+        pe[:, 1::2] = torch.cos(
+            position * div_term[:pe[:, 1::2].shape[1]]
+        )
+
+        pe = pe.unsqueeze(0)
+
+        self.register_buffer("pe", pe)
+
+    def forward(self, x):
+
+        seq_len = x.size(1)
+
+        return x + self.pe[:, :seq_len, :]
+
 
 # # ================================================================== model
 # class MultiHeadAttention(nn.Module):
@@ -95,11 +128,7 @@ class Transformer(nn.Module):
 #         self.enc = nn.ModuleList([EncoderLayer(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)])
 #         self.dec = nn.ModuleList([DecoderLayer(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)])
 
-        pe = torch.zeros(max_len, d_model)
-        pos = torch.arange(max_len).unsqueeze(1)
-        div = torch.exp(torch.arange(0, d_model, 2) * (-math.log(10000.0) / d_model))
-        pe[:, 0::2], pe[:, 1::2] = torch.sin(pos * div), torch.cos(pos * div)
-        self.register_buffer("pe", pe.unsqueeze(0), persistent=False)
+        self.pos = SinusoidalPositionalEmbedding(d_model, max_len)
 
 #         for m in self.modules():
 #             if isinstance(m, nn.Linear):
