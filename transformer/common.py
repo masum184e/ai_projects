@@ -22,7 +22,7 @@ import numpy as np
 import sentencepiece as spm
 import torch
 import torch.nn as nn
-# import torch.nn.functional as F
+import torch.nn.functional as F
 
 PAD, BOS, EOS, UNK = 0, 1, 2, 3  # must match the ids used when training SentencePiece
 
@@ -63,91 +63,40 @@ class SinusoidalPositionalEmbedding(nn.Module):
 
         return x + self.pe[:, :seq_len, :]
 
-
-class MultiHeadSelfAttention(nn.Module):
-
+class MultiHeadAttention(nn.Module):
     def __init__(self, d_model=512, num_heads=8):
         super().__init__()
-
-        assert d_model % num_heads == 0 # ensures that the embedding dimension can be divided equally among all attention heads.
-
+        assert d_model % num_heads == 0
         self.d_model = d_model
         self.num_heads = num_heads
         self.d_k = d_model // num_heads
 
-        # Learnable projection matrices
         self.W_Q = nn.Linear(d_model, d_model)
         self.W_K = nn.Linear(d_model, d_model)
         self.W_V = nn.Linear(d_model, d_model)
-
-        # Final output projection
         self.W_O = nn.Linear(d_model, d_model)
 
-    def forward(self, X, padding_mask=None): # An optional mask that identifies which tokens are actual tokens and which are padding tokens.
+    def _split(self, x):
+        b, n, _ = x.shape
+        return x.view(b, n, self.num_heads, self.d_k).transpose(1, 2)
 
-        batch_size, seq_len, d_model = X.shape
+    def forward(self, q, k, v, mask=None):
+        b, q_len, _ = q.shape
 
-        # Step 1: Generate Query, Key, Value
-        Q = self.W_Q(X)
-        K = self.W_K(X)
-        V = self.W_V(X)
+        Q = self._split(self.W_Q(q))   # (b, h, q_len, d_k)
+        K = self._split(self.W_K(k))   # (b, h, k_len, d_k)
+        V = self._split(self.W_V(v))   # (b, h, k_len, d_k)
 
-        # Step 2: Split into multiple heads
-        # It simply changes the way the tensor is organized.
-        # Move the number of heads to before the sequence length
-        Q = Q.view(
-            batch_size, seq_len,
-            self.num_heads, self.d_k
-        ).transpose(1, 2)
+        scores = Q @ K.transpose(-2, -1) / math.sqrt(self.d_k)  # (b, h, q_len, k_len)
 
-        K = K.view(
-            batch_size, seq_len,
-            self.num_heads, self.d_k
-        ).transpose(1, 2)
+        if mask is not None:
+            # mask: True = keep, False = block. Must broadcast to scores.
+            scores = scores.masked_fill(~mask, float("-inf"))
 
-        V = V.view(
-            batch_size, seq_len,
-            self.num_heads, self.d_k
-        ).transpose(1, 2)
+        weights = torch.softmax(scores, dim=-1)
+        context = (weights @ V).transpose(1, 2).contiguous().view(b, q_len, self.d_model)
 
-        # Shapes: (batch, heads, seq_len, d_k)
-
-        # Step 3: Calculate attention scores
-        scores = torch.matmul(Q, K.transpose(-2, -1))
-
-        # Step 4: Scale scores
-        scores = scores / math.sqrt(self.d_k)
-
-        # Step 5: Mask padding tokens if present
-        if padding_mask is not None:
-            # padding_mask shape: (batch, seq_len)
-            mask = padding_mask[:, None, None, :]
-            scores = scores.masked_fill(
-                ~mask, float("-inf")
-            )
-
-        # Step 6: Softmax
-        attention_weights = torch.softmax(
-            scores, 
-            dim=-1
-        )
-
-        # Step 7: Multiply by Value vectors
-        context = torch.matmul(
-            attention_weights, V
-        )
-
-        # Step 8: Concatenate heads
-        context = context.transpose(1, 2).contiguous()
-
-        context = context.view(
-            batch_size, seq_len, d_model
-        )
-
-        # Step 9: Final linear projection
-        output = self.W_O(context)
-
-        return output, attention_weights
+        return self.W_O(context) 
 
 class FeedForward(nn.Module):
 
@@ -182,7 +131,7 @@ class FeedForward(nn.Module):
 class EncoderLayer(nn.Module):
     def __init__(self, d, h, ff, p):
         super().__init__()
-        self.attn, self.ff = MultiHeadSelfAttention(d, h), FeedForward(d, ff)
+        self.attn, self.ff = MultiHeadAttention(d, h), FeedForward(d, ff)
         self.n1, self.n2, self.drop = nn.LayerNorm(d), nn.LayerNorm(d), nn.Dropout(p)
 
     def forward(self, x, mask):
@@ -193,7 +142,7 @@ class EncoderLayer(nn.Module):
 class DecoderLayer(nn.Module):
     def __init__(self, d, h, ff, p):
         super().__init__()
-        self.self_attn, self.cross_attn = MultiHeadSelfAttention(d, h), MultiHeadSelfAttention(d, h)
+        self.self_attn, self.cross_attn = MultiHeadAttention(d, h), MultiHeadAttention(d, h)
         self.ff = FeedForward(d, ff)
         self.n1, self.n2, self.n3 = nn.LayerNorm(d), nn.LayerNorm(d), nn.LayerNorm(d)
         self.drop = nn.Dropout(p)
@@ -243,22 +192,42 @@ class Transformer(nn.Module):
     def encode(self, src):
         src_mask = (src != PAD)[:, None, None, :]
         x = self.embed(src)
+        print(f"Encoder embedding shape: {x.shape}")
         for layer in self.enc:
             x = layer(x, src_mask)
+        print(f"Encoder shape: {x.shape}")
+        print(f"Encoder sample:")
+        print(x)
+        
         return x, src_mask
 
-#     def decode(self, tgt_in, enc, src_mask):
-#         T = tgt_in.size(1)
-#         causal = torch.tril(torch.ones(T, T, dtype=torch.bool, device=tgt_in.device))
-#         tgt_mask = causal[None, None] & (tgt_in != PAD)[:, None, None, :]
-#         x = self.embed(tgt_in)
-#         for layer in self.dec:
-#             x = layer(x, enc, src_mask, tgt_mask)
-#         return F.linear(x, self.emb.weight)  # pre-softmax linear shares the embedding matrix
+    def decode(self, tgt_in, enc, src_mask):
+        T = tgt_in.size(1)
+        causal = torch.tril(torch.ones(T, T, dtype=torch.bool, device=tgt_in.device))
+
+        print("================================")
+        print(f"Hello: {T}")
+        print("Casual mask:")
+        print(causal)
+
+        tgt_mask = causal[None, None] & (tgt_in != PAD)[:, None, None, :]
+
+        print("Target mask:")
+        print(tgt_mask)
+
+        x = self.embed(tgt_in)
+        print(f"Decoder embedding shape: {x.shape}")
+        for layer in self.dec:
+            x = layer(x, enc, src_mask, tgt_mask)
+        print(f"Decoder shape: {x.shape}")
+        print(f"Decoder sample:")
+        print(x)
+        print("================================")
+        return F.linear(x, self.emb.weight)  # pre-softmax linear shares the embedding matrix
 
     def forward(self, src, tgt_in):
         enc, src_mask = self.encode(src)
-#         return self.decode(tgt_in, enc, src_mask)
+        return self.decode(tgt_in, enc, src_mask)
 
 
 # # ================================================================= beam search
