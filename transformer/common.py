@@ -179,29 +179,29 @@ class FeedForward(nn.Module):
         return self.network(x)
 
 
-# class EncoderLayer(nn.Module):
-#     def __init__(self, d, h, ff, p):
-#         super().__init__()
-#         self.attn, self.ff = MultiHeadAttention(d, h), FeedForward(d, ff)
-#         self.n1, self.n2, self.drop = nn.LayerNorm(d), nn.LayerNorm(d), nn.Dropout(p)
+class EncoderLayer(nn.Module):
+    def __init__(self, d, h, ff, p):
+        super().__init__()
+        self.attn, self.ff = MultiHeadSelfAttention(d, h), FeedForward(d, ff)
+        self.n1, self.n2, self.drop = nn.LayerNorm(d), nn.LayerNorm(d), nn.Dropout(p)
 
-#     def forward(self, x, mask):
-#         x = self.n1(x + self.drop(self.attn(x, x, x, mask)))   # LayerNorm(x + Sublayer(x))
-#         return self.n2(x + self.drop(self.ff(x)))
+    def forward(self, x, mask):
+        x = self.n1(x + self.drop(self.attn(x, x, x, mask)))   # LayerNorm(x + Sublayer(x))
+        return self.n2(x + self.drop(self.ff(x)))
 
 
-# class DecoderLayer(nn.Module):
-#     def __init__(self, d, h, ff, p):
-#         super().__init__()
-#         self.self_attn, self.cross_attn = MultiHeadAttention(d, h), MultiHeadAttention(d, h)
-#         self.ff = FeedForward(d, ff)
-#         self.n1, self.n2, self.n3 = nn.LayerNorm(d), nn.LayerNorm(d), nn.LayerNorm(d)
-#         self.drop = nn.Dropout(p)
+class DecoderLayer(nn.Module):
+    def __init__(self, d, h, ff, p):
+        super().__init__()
+        self.self_attn, self.cross_attn = MultiHeadSelfAttention(d, h), MultiHeadSelfAttention(d, h)
+        self.ff = FeedForward(d, ff)
+        self.n1, self.n2, self.n3 = nn.LayerNorm(d), nn.LayerNorm(d), nn.LayerNorm(d)
+        self.drop = nn.Dropout(p)
 
-#     def forward(self, x, enc, src_mask, tgt_mask):
-#         x = self.n1(x + self.drop(self.self_attn(x, x, x, tgt_mask)))
-#         x = self.n2(x + self.drop(self.cross_attn(x, enc, enc, src_mask)))
-#         return self.n3(x + self.drop(self.ff(x)))
+    def forward(self, x, enc, src_mask, tgt_mask):
+        x = self.n1(x + self.drop(self.self_attn(x, x, x, tgt_mask)))
+        x = self.n2(x + self.drop(self.cross_attn(x, enc, enc, src_mask)))
+        return self.n3(x + self.drop(self.ff(x)))
 
 
 class Transformer(nn.Module):
@@ -211,8 +211,8 @@ class Transformer(nn.Module):
         self.d_model = d_model
         self.emb = nn.Embedding(vocab, d_model, padding_idx=PAD)  # shared: src, tgt, softmax
         self.drop = nn.Dropout(dropout)
-#         self.enc = nn.ModuleList([EncoderLayer(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)])
-#         self.dec = nn.ModuleList([DecoderLayer(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)])
+        self.enc = nn.ModuleList([EncoderLayer(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)])
+        self.dec = nn.ModuleList([DecoderLayer(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)])
 
         self.pos = SinusoidalPositionalEmbedding(d_model, max_len)
 
@@ -243,8 +243,8 @@ class Transformer(nn.Module):
     def encode(self, src):
         src_mask = (src != PAD)[:, None, None, :]
         x = self.embed(src)
-#         for layer in self.enc:
-#             x = layer(x, src_mask)
+        for layer in self.enc:
+            x = layer(x, src_mask)
         return x, src_mask
 
 #     def decode(self, tgt_in, enc, src_mask):
@@ -338,15 +338,6 @@ def load_split(path):
     n = len(so) - 1
     return [s[so[i]:so[i + 1]] for i in range(n)], [t[to[i]:to[i + 1]] for i in range(n)]
 
-# def collate(indices, src, tgt, device):
-#     """src = ids + <eos>;  decoder input = <bos> + ids;  decoder target = ids + <eos>."""
-#     S = [list(src[i]) + [EOS] for i in indices]
-#     Ti = [[BOS] + list(tgt[i]) for i in indices]
-#     To = [list(tgt[i]) + [EOS] for i in indices]
-#     pad = lambda seqs: torch.tensor([s + [PAD] * (max(map(len, seqs)) - len(s)) for s in seqs],
-#                                     dtype=torch.long, device=device)
-#     return pad(S), pad(Ti), pad(To)
-
 # def make_batches(src, tgt, max_tokens, max_len, shuffle=True, rng=None):
 #     """Batch sentence pairs of similar length so each batch has about max_tokens
 #     (padded) source tokens and max_tokens target tokens."""
@@ -370,14 +361,14 @@ def load_split(path):
 #     return batches
 
 
-# def collate(indices, src, tgt, device):
-#     """src = ids + <eos>;  decoder input = <bos> + ids;  decoder target = ids + <eos>."""
-#     S = [list(src[i]) + [EOS] for i in indices]
-#     Ti = [[BOS] + list(tgt[i]) for i in indices]
-#     To = [list(tgt[i]) + [EOS] for i in indices]
-#     pad = lambda seqs: torch.tensor([s + [PAD] * (max(map(len, seqs)) - len(s)) for s in seqs],
-#                                     dtype=torch.long, device=device)
-#     return pad(S), pad(Ti), pad(To)
+def collate(indices, src, tgt, device):
+    """src = ids + <eos>;  decoder input = <bos> + ids;  decoder target = ids + <eos>."""
+    S = [list(src[i]) + [EOS] for i in indices]
+    Ti = [[BOS] + list(tgt[i]) for i in indices]
+    To = [list(tgt[i]) + [EOS] for i in indices]
+    pad = lambda seqs: torch.tensor([s + [PAD] * (max(map(len, seqs)) - len(s)) for s in seqs],
+                                    dtype=torch.long, device=device)
+    return pad(S), pad(Ti), pad(To)
 
 
 # ============================================== one CSV  ->  split + BPE + cache

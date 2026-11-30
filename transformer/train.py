@@ -27,7 +27,7 @@ import random
 import torch
 # import torch.nn.functional as F
 
-from common import build_data, get_device, Transformer
+from common import build_data, get_device, Transformer, load_split, collate
 # from common import (PAD, Transformer, average_checkpoints, build_data, collate, get_device,
                     # list_step_ckpts, load_split, make_batches, noam_factor, save_ckpt)
 
@@ -95,16 +95,22 @@ def main():
     data_dir = os.path.join(args.out_dir, "data")
     tok = build_data(args.data, data_dir, args.src_col, args.tgt_col, args.vocab_size,
                      args.valid_size, args.test_size, args.seed, args.bpe_sample, args.rebuild_data)
-#     tr_src, tr_tgt = load_split(os.path.join(data_dir, "train.npz"))
-#     va_src, va_tgt = load_split(os.path.join(data_dir, "valid.npz"))
+    tr_src, tr_tgt = load_split(os.path.join(data_dir, "train.npz"))
+    va_src, va_tgt = load_split(os.path.join(data_dir, "valid.npz"))
 
     cfg = dict(vocab=len(tok), d_model=args.d_model, n_heads=args.heads,
                n_layers=args.layers, d_ff=args.d_ff, dropout=args.dropout)
     model = Transformer(**cfg).to(device)
-#     opt = torch.optim.Adam(model.parameters(), lr=1.0, betas=(0.9, 0.98), eps=1e-9)
-#     print(f"device={device}  vocab={len(tok)}  params={sum(p.numel() for p in model.parameters()):,}  "
-#           f"train pairs={len(tr_src):,}")
+    opt = torch.optim.Adam(model.parameters(), lr=1.0, betas=(0.9, 0.98), eps=1e-9)
+    print(f"device={device}  vocab={len(tok)}  params={sum(p.numel() for p in model.parameters()):,}  "
+          f"train pairs={len(tr_src):,}")
 
+    src, tgt_in, tgt_out = collate([0], tr_src, tr_tgt, device)   # tr_src / tr_tgt go IN
+    model.eval()
+    with torch.no_grad():
+        logits = model(src, tgt_in)
+    print(logits)
+    model.train()
 #     step = 0
 #     last_path = os.path.join(args.out_dir, "last.pt")
 #     if args.resume and os.path.exists(last_path):
