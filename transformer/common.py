@@ -138,16 +138,28 @@ class Transformer(nn.Module):
 #         with torch.no_grad():
 #             self.emb.weight[PAD].zero_()
 
-#     def embed(self, x):
-#         x = self.emb(x) * math.sqrt(self.d_model) + self.pe[:, : x.size(1)]
-#         return self.drop(x)
+    def embed(self, x):
+        token_embedding = self.emb(x) 
+        print("================================")
+        print(f"Token IDs for first sample: {x}\n")
+        print(f"Token embedding:")
+        print(token_embedding)
 
-#     def encode(self, src):
-#         src_mask = (src != PAD)[:, None, None, :]
-#         x = self.embed(src)
+        x = self.pos(token_embedding)
+        # x = self.pos(self.emb(x) * math.sqrt(self.d_model))
+
+        print(f"\nPositional embedding:")
+        print(x)
+        print("================================")
+
+        return self.drop(x)
+
+    def encode(self, src):
+        src_mask = (src != PAD)[:, None, None, :]
+        x = self.embed(src)
 #         for layer in self.enc:
 #             x = layer(x, src_mask)
-#         return x, src_mask
+        return x, src_mask
 
 #     def decode(self, tgt_in, enc, src_mask):
 #         T = tgt_in.size(1)
@@ -158,8 +170,8 @@ class Transformer(nn.Module):
 #             x = layer(x, enc, src_mask, tgt_mask)
 #         return F.linear(x, self.emb.weight)  # pre-softmax linear shares the embedding matrix
 
-#     def forward(self, src, tgt_in):
-#         enc, src_mask = self.encode(src)
+    def forward(self, src, tgt_in):
+        enc, src_mask = self.encode(src)
 #         return self.decode(tgt_in, enc, src_mask)
 
 
@@ -234,12 +246,20 @@ def save_split(path, src_seqs, tgt_seqs):
     np.savez(path, src=sf, src_off=so, tgt=tf, tgt_off=to)
 
 
-# def load_split(path):
-#     d = np.load(path)
-#     s, so, t, to = d["src"], d["src_off"], d["tgt"], d["tgt_off"]
-#     n = len(so) - 1
-#     return [s[so[i]:so[i + 1]] for i in range(n)], [t[to[i]:to[i + 1]] for i in range(n)]
+def load_split(path):
+    d = np.load(path)
+    s, so, t, to = d["src"], d["src_off"], d["tgt"], d["tgt_off"]
+    n = len(so) - 1
+    return [s[so[i]:so[i + 1]] for i in range(n)], [t[to[i]:to[i + 1]] for i in range(n)]
 
+# def collate(indices, src, tgt, device):
+#     """src = ids + <eos>;  decoder input = <bos> + ids;  decoder target = ids + <eos>."""
+#     S = [list(src[i]) + [EOS] for i in indices]
+#     Ti = [[BOS] + list(tgt[i]) for i in indices]
+#     To = [list(tgt[i]) + [EOS] for i in indices]
+#     pad = lambda seqs: torch.tensor([s + [PAD] * (max(map(len, seqs)) - len(s)) for s in seqs],
+#                                     dtype=torch.long, device=device)
+#     return pad(S), pad(Ti), pad(To)
 
 # def make_batches(src, tgt, max_tokens, max_len, shuffle=True, rng=None):
 #     """Batch sentence pairs of similar length so each batch has about max_tokens
