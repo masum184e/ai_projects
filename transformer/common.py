@@ -64,33 +64,119 @@ class SinusoidalPositionalEmbedding(nn.Module):
         return x + self.pe[:, :seq_len, :]
 
 
-# # ================================================================== model
-# class MultiHeadAttention(nn.Module):
-#     def __init__(self, d_model, n_heads):
-#         super().__init__()
-#         assert d_model % n_heads == 0, "d_model must be divisible by n_heads"
-#         self.h, self.dk = n_heads, d_model // n_heads
-#         self.wq = nn.Linear(d_model, d_model)
-#         self.wk = nn.Linear(d_model, d_model)
-#         self.wv = nn.Linear(d_model, d_model)
-#         self.wo = nn.Linear(d_model, d_model)
+class MultiHeadSelfAttention(nn.Module):
 
-#     def forward(self, q, k, v, mask):
-#         B = q.size(0)
-#         split = lambda x: x.view(B, -1, self.h, self.dk).transpose(1, 2)
-#         q, k, v = split(self.wq(q)), split(self.wk(k)), split(self.wv(v))
-#         # softmax(QK^T / sqrt(d_k)) V ; mask: True = may attend
-#         out = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
-#         return self.wo(out.transpose(1, 2).reshape(B, -1, self.h * self.dk))
+    def __init__(self, d_model=512, num_heads=8):
+        super().__init__()
 
+        assert d_model % num_heads == 0 # ensures that the embedding dimension can be divided equally among all attention heads.
 
-# class FeedForward(nn.Module):
-#     def __init__(self, d_model, d_ff):
-#         super().__init__()
-#         self.w1, self.w2 = nn.Linear(d_model, d_ff), nn.Linear(d_ff, d_model)
+        self.d_model = d_model
+        self.num_heads = num_heads
+        self.d_k = d_model // num_heads
 
-#     def forward(self, x):
-#         return self.w2(F.relu(self.w1(x)))  # FFN(x) = max(0, xW1+b1)W2+b2
+        # Learnable projection matrices
+        self.W_Q = nn.Linear(d_model, d_model)
+        self.W_K = nn.Linear(d_model, d_model)
+        self.W_V = nn.Linear(d_model, d_model)
+
+        # Final output projection
+        self.W_O = nn.Linear(d_model, d_model)
+
+    def forward(self, X, padding_mask=None): # An optional mask that identifies which tokens are actual tokens and which are padding tokens.
+
+        batch_size, seq_len, d_model = X.shape
+
+        # Step 1: Generate Query, Key, Value
+        Q = self.W_Q(X)
+        K = self.W_K(X)
+        V = self.W_V(X)
+
+        # Step 2: Split into multiple heads
+        # It simply changes the way the tensor is organized.
+        # Move the number of heads to before the sequence length
+        Q = Q.view(
+            batch_size, seq_len,
+            self.num_heads, self.d_k
+        ).transpose(1, 2)
+
+        K = K.view(
+            batch_size, seq_len,
+            self.num_heads, self.d_k
+        ).transpose(1, 2)
+
+        V = V.view(
+            batch_size, seq_len,
+            self.num_heads, self.d_k
+        ).transpose(1, 2)
+
+        # Shapes: (batch, heads, seq_len, d_k)
+
+        # Step 3: Calculate attention scores
+        scores = torch.matmul(Q, K.transpose(-2, -1))
+
+        # Step 4: Scale scores
+        scores = scores / math.sqrt(self.d_k)
+
+        # Step 5: Mask padding tokens if present
+        if padding_mask is not None:
+            # padding_mask shape: (batch, seq_len)
+            mask = padding_mask[:, None, None, :]
+            scores = scores.masked_fill(
+                ~mask, float("-inf")
+            )
+
+        # Step 6: Softmax
+        attention_weights = torch.softmax(
+            scores, 
+            dim=-1
+        )
+
+        # Step 7: Multiply by Value vectors
+        context = torch.matmul(
+            attention_weights, V
+        )
+
+        # Step 8: Concatenate heads
+        context = context.transpose(1, 2).contiguous()
+
+        context = context.view(
+            batch_size, seq_len, d_model
+        )
+
+        # Step 9: Final linear projection
+        output = self.W_O(context)
+
+        return output, attention_weights
+
+class FeedForward(nn.Module):
+
+    def __init__(
+        self,
+        d_model,
+        hidden_dim,
+        dropout=0.1
+    ):
+        super().__init__()
+
+        self.network = nn.Sequential(
+
+            # First linear layer
+            nn.Linear(d_model, hidden_dim),
+
+            # Activation
+            nn.GELU(),
+
+            # Second linear layer
+            nn.Linear(hidden_dim, d_model),
+
+            # Dropout
+            nn.Dropout(dropout)
+        )
+
+    def forward(self, x):
+
+        return self.network(x)
 
 
 # class EncoderLayer(nn.Module):
