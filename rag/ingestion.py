@@ -287,7 +287,7 @@ def main() -> None:
     p.add_argument("--index-dir", default=defaults.index_dir)
     p.add_argument(
         "--store-type",
-        choices=["faiss", "chroma"],
+        choices=["faiss", "chroma", "neo4j"],
         default=defaults.store_type,
     )
     p.add_argument("--collection-name", default=defaults.collection_name)

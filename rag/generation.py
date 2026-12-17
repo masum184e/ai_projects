@@ -118,6 +118,13 @@ class GenerationPipeline:
 
         start = time.time()
 
+        # Neo4j answers through GraphCypherQAChain: no reranking or second LLM call
+        if self.cfg.store_type == "neo4j":
+            answer = self.vector_store.graph_qa(query)
+            print(f"\nGENERATED ANSWER\n{answer}")
+            print(f"Total time: {time.time() - start:.2f}s")
+            return answer
+
         contexts = self._retrieve(
             query=query,
             top_k=top_k,
@@ -192,7 +199,7 @@ def main() -> None:
     p.add_argument("--index-dir", default=defaults.index_dir)
     p.add_argument(
         "--store-type",
-        choices=["faiss", "chroma"],
+        choices=["faiss", "chroma", "neo4j"],
         default=defaults.store_type,
     )
     p.add_argument("--collection-name", default=defaults.collection_name)

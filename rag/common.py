@@ -6,14 +6,15 @@ from dataclasses import dataclass
 
 from sentence_transformers import CrossEncoder
 from sentence_transformers import SentenceTransformer
-
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
+from langchain_core.rate_limiters import InMemoryRateLimiter
 
 from vectors.faiss.store import FAISSVectorStore
 from vectors.chroma.store import ChromaVectorStore
+from vectors.neo4j.store import Neo4jGraphStore
 
 from tracing import traceable, embed_inputs, embed_outputs, drop_self, docs_to_trace
 
@@ -72,7 +73,7 @@ class Config:
 
     embedding_model_name: str = "all-MiniLM-L6-v2"
 
-    store_type: str = "faiss"
+    store_type: str = "neo4j"
     index_dir: str = "index"
     collection_name: str = "rag_documents"
 
@@ -86,6 +87,12 @@ class Config:
     llm_model_name: str = "qwen/qwen3.8-27b"  # verify against Groq's model list
     llm_reasoning_format: str | None = "hidden"  # set None for non-reasoning models
 
+    neo4j_uri: str = "bolt://localhost:7687"
+    neo4j_username: str = "neo4j"
+    neo4j_password: str = "password123"
+    neo4j_database: str = "neo4j"
+    graph_batch_size: int = 5          # chunks per batch
+    graph_batch_pause: float = 10.0    # seconds to wait between batches
 
 def create_vector_store(cfg: Config, embedding_model: Embeddings):
 
@@ -96,14 +103,33 @@ def create_vector_store(cfg: Config, embedding_model: Embeddings):
             collection_name=cfg.collection_name,
         )
 
-    if cfg.store_type == "faiss":
+    elif cfg.store_type == "faiss":
         return FAISSVectorStore(
             persist_directory=f"{cfg.index_dir}/faiss",
             embedding_model=embedding_model,
             index_name=cfg.collection_name,
         )
 
-    raise ValueError("store_type must be either 'chroma' or 'faiss'")
+    elif cfg.store_type == "neo4j":
+        llm = LLM(
+            model_name="qwen/qwen3.8-27b",
+            max_tokens=512,
+            reasoning_format=None,
+            requests_per_second=0.2
+        ).get_model()  
+
+        return Neo4jGraphStore(
+            llm=llm,
+            uri=cfg.neo4j_uri,
+            username=cfg.neo4j_username,
+            password=cfg.neo4j_password,
+            database=cfg.neo4j_database,
+            batch_size=cfg.graph_batch_size,
+            batch_pause=cfg.graph_batch_pause,
+        )
+
+    else:
+        raise ValueError("store_type must be 'chroma', 'faiss', or 'neo4j'")
 
 
 SYSTEM_PROMPT = (
@@ -126,8 +152,9 @@ class LLM:
         self,
         model_name: str = "qwen/qwen3.8-27b",
         temperature: float = 0.0,
-        max_tokens: int = 2048,
+        max_tokens: int = 512,
         reasoning_format: str | None = "hidden",
+        requests_per_second: float | None = None,
     ):
 
         self.model_name = model_name
@@ -137,7 +164,13 @@ class LLM:
         extra = {}
         if reasoning_format:
             extra["reasoning_format"] = reasoning_format
-
+        if requests_per_second:
+            extra["rate_limiter"] = InMemoryRateLimiter(
+                requests_per_second=requests_per_second,
+                check_every_n_seconds=0.1,
+                max_bucket_size=1,
+            )
+     
         self.model = ChatGroq(
             model=model_name,
             api_key=config("GROQ_API_KEY"),
